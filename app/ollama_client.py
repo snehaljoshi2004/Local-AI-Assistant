@@ -84,11 +84,12 @@ def pick_default_model(installed):
     return installed[0] if installed else None
 
 
-def load_model(model):
+def load_model(model, options=None):
     """Load a model into memory without asking it anything.
-    Returns the seconds it took (close to 0 if it was already loaded)."""
+    Pass the same options (e.g. num_ctx) that later requests use, or Ollama
+    reloads the model for them. Returns the seconds it took (about 0 if loaded)."""
     start = time.perf_counter()
-    _post("/api/chat", {"model": model, "messages": [], "stream": False})
+    _post("/api/chat", {"model": model, "messages": [], "stream": False, "options": options or {}})
     return round(time.perf_counter() - start, 2)
 
 

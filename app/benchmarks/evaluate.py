@@ -30,7 +30,10 @@ from agent import ToolBox, run_agent
 
 DEFAULT_MODELS = ["qwen3.5:4b", "lfm3", "llama3.2:3b"]
 DEFAULT_THINKING = ["qwen3.5:4b"]       # also tested with thinking on
-OPTIONS = {"temperature": 0, "seed": 42}  # same answer every run, as far as the model allows
+# temperature 0 and a seed: the same answer every run, as far as the model allows.
+# num_ctx: Ollama's default context window (4096 tokens) is too small for thinking,
+# which can use thousands of tokens before the answer, so every model gets 8192.
+OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192}
 MAX_TOKENS = 1024                        # per answer without thinking
 MAX_TOKENS_THINKING = 6144               # thinking needs room before the answer
 KNOWLEDGE_SUFFIX = "\nKeep it short. End with a final line in the form 'Answer: <your answer>'."
@@ -114,11 +117,38 @@ def numbers_in(text):
 
 
 def final_answer(text):
-    """The text after the last 'Answer:' (and whether the model used that line)."""
+    """The text after the last 'Answer:' (and whether the model used that line).
+    Without that line only the last line counts, so numbers in unfinished
+    working (e.g. an answer cut off by the token limit) are not taken as the answer."""
     matches = re.findall(r"answer\s*[:：]\s*(.+)", text, flags=re.IGNORECASE)
     if matches:
         return matches[-1].replace("*", "").strip(), True
-    return text, False
+    lines = [line for line in text.strip().splitlines() if line.strip()]
+    return (lines[-1] if lines else ""), False
+
+
+WARM_WORDS = ("warmer", "hotter")
+COLD_WORDS = ("cooler", "colder")
+
+
+def warmer_city_named(text, cities):
+    """Which city does the answer say is warmer? Looks at the first sentence with
+    warmer/hotter/cooler/colder and the city that word is about: the nearest one
+    before it ("Mumbai is warmer"), else the first one after it ("warmer in Mumbai")."""
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+        lower = sentence.lower()
+        words = [(m.start(), m.group()) for m in re.finditer(r"warmer|hotter|cooler|colder", lower)]
+        found = sorted((lower.find(c.lower()), c) for c in cities if c.lower() in lower)
+        if not words or not found:
+            continue
+        position, word = words[0]
+        before = [c for pos, c in found if pos < position]
+        city = before[-1] if before else found[0][1]
+        if word in WARM_WORDS:
+            return city
+        others = [c for c in cities if c != city]
+        return others[0] if others else None
+    return None
 
 
 def has_words(text, values):
@@ -183,10 +213,8 @@ def check_answer(spec, text, tool_results=()):
         if kind == "tool_temperature_difference":
             difference = abs(a["temperature_c"] - b["temperature_c"])
             return any(abs(n - difference) <= 1 for n in numbers_in(text))
-        warmer, cooler = spec["cities"] if a["temperature_c"] >= b["temperature_c"] else spec["cities"][::-1]
-        # the answer names the warmer city first ("Mumbai is warmer than Paris")
-        first = lambda city: text.lower().find(city.lower()) if city.lower() in text.lower() else 10**9
-        return first(warmer) < first(cooler)
+        warmer = spec["cities"][0] if a["temperature_c"] >= b["temperature_c"] else spec["cities"][1]
+        return warmer_city_named(text, spec["cities"]) == warmer
     raise ValueError(f"Unknown answer type {kind}")
 
 
@@ -441,7 +469,7 @@ def main():
                     ollama.unload_model(other)
                 except ollama.OllamaError:
                     pass
-            load_seconds = ollama.load_model(model)
+            load_seconds = ollama.load_model(model, {"num_ctx": OPTIONS["num_ctx"]})
             memory_mb, gpu_memory_mb = ollama.model_memory_mb(model)
             print(f"  loaded in {load_seconds} s, {memory_mb} MB ({gpu_memory_mb} MB on the GPU)")
             variant = {"label": label, "model": model, "think": think, "capabilities": caps,
