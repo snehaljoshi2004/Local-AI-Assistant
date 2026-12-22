@@ -15,9 +15,9 @@ import re
 import statistics
 import sys
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import List, Literal
+from typing import List, Literal, Optional
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, ValidationError
@@ -72,15 +72,35 @@ class Review(BaseModel):
 class Contact(BaseModel):
     name: str
     email: str
-    phone: str = Field(description="country code and digits, no spaces, e.g. +911234567890")
+    phone: str = Field(description="the phone number from the text, with its country code, digits only")
 
 
-SCHEMAS = {"person": Person, "order": Order, "event": Event, "review": Review, "contact": Contact}
+class Member(BaseModel):
+    name: str
+    role: str
+    years: int = Field(description="years of experience")
+
+
+class Team(BaseModel):
+    members: List[Member]
+
+
+class Booking(BaseModel):
+    name: str
+    people: int
+    date: str = Field(description="YYYY-MM-DD")
+    time: str = Field(description="24-hour HH:MM")
+    phone: Optional[str] = Field(description="null if the text gives no phone number")
+
+
+SCHEMAS = {"person": Person, "order": Order, "event": Event, "review": Review, "contact": Contact,
+           "team": Team, "booking": Booking}
 
 
 # ---------- grading ----------
 
-NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+# a minus sign only counts at the start of a number, not inside dates like 2026-12-22
+NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?")
 
 
 def numbers_in(text):
@@ -105,15 +125,22 @@ def has_words(text, values):
     return any(re.search(r"(?<!\w)" + re.escape(v) + r"(?!\w)", text, flags=re.IGNORECASE) for v in values)
 
 
-def tool_output(tool_results, name):
-    """The parsed result of the first successful call to a tool."""
+def tool_output(tool_results, name, city=None):
+    """The parsed result of the first successful call to a tool (for weather: for that city)."""
     for r in tool_results:
         if r["name"] == name and not r["is_error"]:
             try:
-                return json.loads(r["result"])
+                data = json.loads(r["result"])
             except json.JSONDecodeError:
-                return None
+                continue
+            if city is None or (isinstance(data, dict) and data.get("place", "").lower().startswith(city.lower())):
+                return data
     return None
+
+
+def mentions_time(text, hour, minute):
+    """Does the text give this time, as 24-hour or 12-hour (e.g. 15:05 or 3:05)?"""
+    return any(re.search(rf"(?<!\d)0?{h}[:.]{minute:02d}(?!\d)", text) for h in {hour, hour % 12 or 12})
 
 
 def check_answer(spec, text, tool_results=()):
@@ -124,13 +151,13 @@ def check_answer(spec, text, tool_results=()):
         return any(abs(n - spec["value"]) <= tolerance for n in numbers_in(text))
     if kind == "words":
         return has_words(text, spec["values"])
-    if kind == "tool_time":
+    if kind in ("tool_time", "tool_time_plus"):
         result = tool_output(tool_results, "get_current_time")
         if not result:
             return False
-        hour, minute = map(int, result["time"].split(":"))
-        hours = {hour, hour % 12 or 12}
-        return any(re.search(rf"(?<!\d)0?{h}[:.]{minute:02d}(?!\d)", text) for h in hours)
+        now = datetime.fromisoformat(result["iso"]) + timedelta(minutes=spec.get("minutes", 0))
+        # the clock may tick over while the model writes, so a minute either way counts
+        return any(mentions_time(text, t.hour, t.minute) for t in (now - timedelta(minutes=1), now, now + timedelta(minutes=1)))
     if kind == "tool_date":
         result = tool_output(tool_results, "get_current_time")
         if not result:
@@ -140,34 +167,57 @@ def check_answer(spec, text, tool_results=()):
         return (result["iso"][:10] in text
                 or (re.search(rf"(?<!\d){day}(?!\d)", text) is not None
                     and month[:3].lower() in text.lower()))
+    if kind == "tool_days_until":
+        result = tool_output(tool_results, "get_current_time")
+        if not result:
+            return False
+        days = (date.fromisoformat(spec["date"]) - date.fromisoformat(result["iso"][:10])).days
+        return days in numbers_in(text)
     if kind == "tool_temperature":
-        result = tool_output(tool_results, "get_weather")
+        result = tool_output(tool_results, "get_weather", spec.get("city"))
         return bool(result) and any(abs(n - result["temperature_c"]) <= 1 for n in numbers_in(text))
+    if kind in ("tool_temperature_difference", "tool_warmer_city"):
+        a, b = (tool_output(tool_results, "get_weather", c) for c in spec["cities"])
+        if not a or not b:
+            return False
+        if kind == "tool_temperature_difference":
+            difference = abs(a["temperature_c"] - b["temperature_c"])
+            return any(abs(n - difference) <= 1 for n in numbers_in(text))
+        warmer, cooler = spec["cities"] if a["temperature_c"] >= b["temperature_c"] else spec["cities"][::-1]
+        # the answer names the warmer city first ("Mumbai is warmer than Paris")
+        first = lambda city: text.lower().find(city.lower()) if city.lower() in text.lower() else 10**9
+        return first(warmer) < first(cooler)
     raise ValueError(f"Unknown answer type {kind}")
 
 
-def check_arguments(case, calls, tool_results):
-    """Did the model call the expected tool with sensible arguments?"""
-    tool = case["tool"]
-    if tool == "calculate":
-        # the arguments are right if the calculation gives the expected number
-        result = tool_output(tool_results, "calculate")
-        return isinstance(result, (int, float)) and abs(result - case["answer"]["value"]) <= max(case["answer"].get("tolerance", 0), 1e-9)
-    if tool == "get_current_time":
-        now = datetime.now()
-        for c in calls:
-            if c["name"] == tool:
-                try:
-                    given = ZoneInfo(c["arguments"].get("timezone", ""))
-                except Exception:
-                    continue
-                # any name for the same clock counts (e.g. Asia/Calcutta for Asia/Kolkata)
-                if now.astimezone(given).utcoffset() == now.astimezone(ZoneInfo(case["timezone"])).utcoffset():
-                    return True
-        return False
-    if tool == "get_weather":
-        return any(c["name"] == tool and case["city"].lower() in str(c["arguments"].get("city", "")).lower() for c in calls)
-    return True
+def satisfied(requirement, calls, tool_results):
+    """Did one of the calls do what this requirement asks? (calls and results are in the same order)"""
+    tool = requirement["tool"]
+    for call, result in zip(calls, tool_results):
+        if call["name"] != tool or result["is_error"]:
+            continue
+        args = call["arguments"]
+        if tool == "calculate":
+            # the arguments are right if the calculation gives the expected number
+            try:
+                value = float(json.loads(result["result"]))
+            except (ValueError, TypeError):
+                continue
+            if abs(value - requirement["result"]) <= max(requirement.get("tolerance", 0), 1e-9):
+                return True
+        elif tool == "get_current_time":
+            try:
+                given = ZoneInfo(str(args.get("timezone", "")))
+            except Exception:
+                continue
+            now = datetime.now()
+            # any name for the same clock counts (e.g. Asia/Calcutta for Asia/Kolkata)
+            if now.astimezone(given).utcoffset() == now.astimezone(ZoneInfo(requirement["timezone"])).utcoffset():
+                return True
+        elif tool == "get_weather":
+            if requirement["city"].lower() in str(args.get("city", "")).lower():
+                return True
+    return False
 
 
 def normalise(value, key=""):
@@ -184,8 +234,11 @@ def normalise(value, key=""):
 
 
 def same(expected, got, key=""):
+    """Does the model's JSON match? Only the listed fields are graded; None means it must be null."""
+    if expected is None:
+        return got is None
     if isinstance(expected, dict):
-        return isinstance(got, dict) and all(same(v, got.get(k), k) for k, v in expected.items() if v is not None)
+        return isinstance(got, dict) and all(same(v, got.get(k), k) for k, v in expected.items())
     if isinstance(expected, list):
         if not isinstance(got, list) or len(got) != len(expected):
             return False
@@ -253,14 +306,14 @@ def run_tools(model, think, cases, toolbox, max_tokens):
                     stats = value
         except ollama.OllamaError as e:
             error = str(e)
-        expected = case["tool"]
-        if expected is None:
-            right_tool = not calls
-        else:
-            right_tool = any(c["name"] == expected for c in calls)
-        right_args = right_tool and check_arguments(case, calls, results) if expected else right_tool
+        expected = case["expect"]
+        if expected:
+            right_tool = all(any(c["name"] == e["tool"] for c in calls) for e in expected)
+            right_args = right_tool and all(satisfied(e, calls, results) for e in expected)
+        else:  # no tool should be used
+            right_tool = right_args = not calls
         right_answer = not error and ("answer" not in case or check_answer(case["answer"], text, results))
-        records.append({"id": case["id"], "category": case["category"], "expected_tool": expected,
+        records.append({"id": case["id"], "category": case["category"], "expected_calls": expected,
                         "calls": calls, "results": results, "response": text,
                         "right_tool": right_tool, "right_arguments": right_args, "right_answer": right_answer,
                         "success": right_tool and right_args and right_answer, "stats": stats, "error": error})
@@ -303,6 +356,7 @@ def summarise(variant):
     summary = {
         "factual_accuracy": percent([r for r in knowledge if r["category"] == "factual"], "correct"),
         "reasoning_accuracy": percent([r for r in knowledge if r["category"] == "reasoning"], "correct"),
+        "hard_reasoning_accuracy": percent([r for r in knowledge if r["category"] == "hard reasoning"], "correct"),
         "answer_line_followed": percent(knowledge, "answer_line_used"),
         "tool_success": percent(tools, "success"),
         "right_tool": percent(tools, "right_tool"),
@@ -330,12 +384,12 @@ def summarise(variant):
 
 
 def print_table(variants):
-    columns = [("Setup", 26), ("Factual", 8), ("Reasoning", 10), ("Tools", 6), ("JSON*", 6), ("tok/s", 6), ("s/answer", 8)]
+    columns = [("Setup", 24), ("Factual", 8), ("Reasoning", 10), ("Hard", 6), ("Tools", 6), ("JSON*", 6), ("tok/s", 6), ("s/answer", 8)]
     print("\n" + " ".join(name.ljust(width) for name, width in columns))
     for v in variants:
         s = v["summary"]
         speed = s.get("speed", {})
-        row = [v["label"], s["factual_accuracy"], s["reasoning_accuracy"], s["tool_success"],
+        row = [v["label"], s["factual_accuracy"], s["reasoning_accuracy"], s["hard_reasoning_accuracy"], s["tool_success"],
                s["structured"].get("schema enforced", {}).get("correct"),
                speed.get("median_tokens_per_second"), speed.get("median_seconds_per_answer")]
         print(" ".join(str(x if x is not None else "-").ljust(width) for x, (_, width) in zip(row, columns)))

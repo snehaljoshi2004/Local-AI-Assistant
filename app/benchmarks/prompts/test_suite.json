@@ -1,5 +1,5 @@
 {
-  "about": "Test set for app/benchmarks/evaluate.py. Every question has an answer that can be checked automatically. The expected answers were computed in code before writing this file.",
+  "about": "Test set for app/benchmarks/evaluate.py. Every task has an answer that can be checked automatically; the expected answers were computed in code before writing this file. In 'structured', a null expected value means the model must return null (the text does not say it); fields that are not listed are not graded.",
   "knowledge": [
     {
       "id": "k01",
@@ -228,6 +228,88 @@
         "value": 12,
         "tolerance": 0
       }
+    },
+    {
+      "id": "h01",
+      "category": "hard reasoning",
+      "question": "Pens are sold in packs of 6 for 54 rupees, or singly for 10 rupees each. What is the lowest price in rupees for exactly 20 pens?",
+      "answer": {
+        "type": "number",
+        "value": 182,
+        "tolerance": 0
+      }
+    },
+    {
+      "id": "h02",
+      "category": "hard reasoning",
+      "question": "I am a boy. I have twice as many sisters as brothers. Each of my sisters has as many brothers as sisters. How many children are in the family?",
+      "answer": {
+        "type": "number",
+        "value": 7,
+        "tolerance": 0
+      }
+    },
+    {
+      "id": "h03",
+      "category": "hard reasoning",
+      "question": "A clock shows 3:15. What is the smaller angle in degrees between the hour hand and the minute hand?",
+      "answer": {
+        "type": "number",
+        "value": 7.5,
+        "tolerance": 0.01
+      }
+    },
+    {
+      "id": "h04",
+      "category": "hard reasoning",
+      "question": "If 5 machines make 5 widgets in 5 minutes, how many minutes do 100 machines need to make 100 widgets?",
+      "answer": {
+        "type": "number",
+        "value": 5,
+        "tolerance": 0
+      }
+    },
+    {
+      "id": "h05",
+      "category": "hard reasoning",
+      "question": "Train A leaves a station at 10:00 at 60 km/h. Train B leaves the same station at 11:00 on the same track in the same direction at 90 km/h. At what time does train B catch up with train A? Give the time as 24-hour HH:MM.",
+      "answer": {
+        "type": "words",
+        "values": [
+          "13:00"
+        ]
+      }
+    },
+    {
+      "id": "h06",
+      "category": "hard reasoning",
+      "question": "Ravi is 4 years older than Meena. In 6 years, the sum of their ages will be 50. How old is Meena now?",
+      "answer": {
+        "type": "number",
+        "value": 17,
+        "tolerance": 0
+      }
+    },
+    {
+      "id": "h07",
+      "category": "hard reasoning",
+      "question": "How many days are there from 1 March 2027 up to 1 June 2027, counting 1 March but not 1 June?",
+      "answer": {
+        "type": "number",
+        "value": 92,
+        "tolerance": 0
+      }
+    },
+    {
+      "id": "h08",
+      "category": "hard reasoning",
+      "question": "Sort these words alphabetically and give the third one: pear, apple, mango, banana, cherry.",
+      "answer": {
+        "type": "words",
+        "values": [
+          "cherry"
+        ]
+      }
     }
   ],
   "tools": [
@@ -235,7 +317,13 @@
       "id": "t01",
       "category": "calculate",
       "question": "What is 17.5% of 3,280?",
-      "tool": "calculate",
+      "expect": [
+        {
+          "tool": "calculate",
+          "result": 574,
+          "tolerance": 0.01
+        }
+      ],
       "answer": {
         "type": "number",
         "value": 574,
@@ -246,7 +334,13 @@
       "id": "t02",
       "category": "calculate",
       "question": "What is 2 to the power of 20?",
-      "tool": "calculate",
+      "expect": [
+        {
+          "tool": "calculate",
+          "result": 1048576,
+          "tolerance": 0
+        }
+      ],
       "answer": {
         "type": "number",
         "value": 1048576,
@@ -257,7 +351,13 @@
       "id": "t03",
       "category": "calculate",
       "question": "Calculate (1234 * 5678) - 9876.",
-      "tool": "calculate",
+      "expect": [
+        {
+          "tool": "calculate",
+          "result": 6996776,
+          "tolerance": 0
+        }
+      ],
       "answer": {
         "type": "number",
         "value": 6996776,
@@ -268,7 +368,13 @@
       "id": "t04",
       "category": "calculate",
       "question": "What is the square root of 7921?",
-      "tool": "calculate",
+      "expect": [
+        {
+          "tool": "calculate",
+          "result": 89,
+          "tolerance": 0
+        }
+      ],
       "answer": {
         "type": "number",
         "value": 89,
@@ -279,7 +385,13 @@
       "id": "t05",
       "category": "calculate",
       "question": "If I invest 50,000 rupees at 8% simple interest per year, how much interest do I earn in 3 years?",
-      "tool": "calculate",
+      "expect": [
+        {
+          "tool": "calculate",
+          "result": 12000,
+          "tolerance": 0
+        }
+      ],
       "answer": {
         "type": "number",
         "value": 12000,
@@ -290,7 +402,13 @@
       "id": "t06",
       "category": "calculate",
       "question": "A bill of 2,375 rupees is split equally among 5 people. How much does each person pay?",
-      "tool": "calculate",
+      "expect": [
+        {
+          "tool": "calculate",
+          "result": 475,
+          "tolerance": 0
+        }
+      ],
       "answer": {
         "type": "number",
         "value": 475,
@@ -301,8 +419,12 @@
       "id": "t07",
       "category": "time",
       "question": "What time is it in London right now?",
-      "tool": "get_current_time",
-      "timezone": "Europe/London",
+      "expect": [
+        {
+          "tool": "get_current_time",
+          "timezone": "Europe/London"
+        }
+      ],
       "answer": {
         "type": "tool_time"
       }
@@ -311,8 +433,12 @@
       "id": "t08",
       "category": "time",
       "question": "What is today's date in Tokyo?",
-      "tool": "get_current_time",
-      "timezone": "Asia/Tokyo",
+      "expect": [
+        {
+          "tool": "get_current_time",
+          "timezone": "Asia/Tokyo"
+        }
+      ],
       "answer": {
         "type": "tool_date"
       }
@@ -321,8 +447,12 @@
       "id": "t09",
       "category": "time",
       "question": "What time is it in New York at the moment?",
-      "tool": "get_current_time",
-      "timezone": "America/New_York",
+      "expect": [
+        {
+          "tool": "get_current_time",
+          "timezone": "America/New_York"
+        }
+      ],
       "answer": {
         "type": "tool_time"
       }
@@ -331,37 +461,52 @@
       "id": "t10",
       "category": "weather",
       "question": "What's the weather like in Mumbai right now?",
-      "tool": "get_weather",
-      "city": "Mumbai",
+      "expect": [
+        {
+          "tool": "get_weather",
+          "city": "Mumbai"
+        }
+      ],
       "answer": {
-        "type": "tool_temperature"
+        "type": "tool_temperature",
+        "city": "Mumbai"
       }
     },
     {
       "id": "t11",
       "category": "weather",
       "question": "How warm is it in Paris at the moment?",
-      "tool": "get_weather",
-      "city": "Paris",
+      "expect": [
+        {
+          "tool": "get_weather",
+          "city": "Paris"
+        }
+      ],
       "answer": {
-        "type": "tool_temperature"
+        "type": "tool_temperature",
+        "city": "Paris"
       }
     },
     {
       "id": "t12",
       "category": "weather",
       "question": "Is it cold in Shimla today?",
-      "tool": "get_weather",
-      "city": "Shimla",
+      "expect": [
+        {
+          "tool": "get_weather",
+          "city": "Shimla"
+        }
+      ],
       "answer": {
-        "type": "tool_temperature"
+        "type": "tool_temperature",
+        "city": "Shimla"
       }
     },
     {
       "id": "t13",
       "category": "no tool",
       "question": "What is the capital of France?",
-      "tool": null,
+      "expect": [],
       "answer": {
         "type": "words",
         "values": [
@@ -373,7 +518,7 @@
       "id": "t14",
       "category": "no tool",
       "question": "Who painted the Mona Lisa?",
-      "tool": null,
+      "expect": [],
       "answer": {
         "type": "words",
         "values": [
@@ -386,17 +531,108 @@
       "id": "t15",
       "category": "no tool",
       "question": "Write a one-line birthday greeting for a friend.",
-      "tool": null
+      "expect": []
     },
     {
       "id": "t16",
       "category": "no tool",
       "question": "Translate 'thank you' into French.",
-      "tool": null,
+      "expect": [],
       "answer": {
         "type": "words",
         "values": [
           "merci"
+        ]
+      }
+    },
+    {
+      "id": "m01",
+      "category": "multi-step",
+      "question": "How many degrees Celsius warmer is it in Mumbai than in Shimla right now?",
+      "expect": [
+        {
+          "tool": "get_weather",
+          "city": "Mumbai"
+        },
+        {
+          "tool": "get_weather",
+          "city": "Shimla"
+        }
+      ],
+      "answer": {
+        "type": "tool_temperature_difference",
+        "cities": [
+          "Mumbai",
+          "Shimla"
+        ]
+      }
+    },
+    {
+      "id": "m02",
+      "category": "multi-step",
+      "question": "What time will it be in Tokyo 90 minutes from now? Give the time as HH:MM.",
+      "expect": [
+        {
+          "tool": "get_current_time",
+          "timezone": "Asia/Tokyo"
+        }
+      ],
+      "answer": {
+        "type": "tool_time_plus",
+        "minutes": 90
+      }
+    },
+    {
+      "id": "m03",
+      "category": "multi-step",
+      "question": "A laptop costs 64,999 rupees. 18% GST is added, and then a 5% discount is taken off that total. What is the final price, rounded to the nearest rupee?",
+      "expect": [
+        {
+          "tool": "calculate",
+          "result": 72864,
+          "tolerance": 1
+        }
+      ],
+      "answer": {
+        "type": "number",
+        "value": 72864,
+        "tolerance": 1
+      }
+    },
+    {
+      "id": "m04",
+      "category": "multi-step",
+      "question": "What is today's date in New York, and how many days are left there until 1 January 2027?",
+      "expect": [
+        {
+          "tool": "get_current_time",
+          "timezone": "America/New_York"
+        }
+      ],
+      "answer": {
+        "type": "tool_days_until",
+        "date": "2027-01-01"
+      }
+    },
+    {
+      "id": "m05",
+      "category": "multi-step",
+      "question": "Is it warmer in Paris or in Mumbai right now?",
+      "expect": [
+        {
+          "tool": "get_weather",
+          "city": "Paris"
+        },
+        {
+          "tool": "get_weather",
+          "city": "Mumbai"
+        }
+      ],
+      "answer": {
+        "type": "tool_warmer_city",
+        "cities": [
+          "Paris",
+          "Mumbai"
         ]
       }
     }
@@ -438,7 +674,6 @@
       "schema": "event",
       "text": "The quarterly review meeting is on 14 March 2027 at 3:30 PM in Room 204.",
       "expected": {
-        "title": null,
         "date": "2027-03-14",
         "time": "15:30",
         "location": "Room 204"
@@ -471,6 +706,42 @@
         "age": 34,
         "city": "Bengaluru",
         "job": "product manager"
+      }
+    },
+    {
+      "id": "s07",
+      "schema": "team",
+      "text": "The new team: Rahul Verma joins as a backend developer with 3 years of experience, Sneha Patil as an ML engineer with 5 years, and Arjun Rao as a designer with 1 year.",
+      "expected": {
+        "members": [
+          {
+            "name": "Arjun Rao",
+            "role": "designer",
+            "years": 1
+          },
+          {
+            "name": "Rahul Verma",
+            "role": "backend developer",
+            "years": 3
+          },
+          {
+            "name": "Sneha Patil",
+            "role": "ML engineer",
+            "years": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "s08",
+      "schema": "booking",
+      "text": "Please book a table for 4 people at 8 PM on 2 January 2027 under the name Kapoor.",
+      "expected": {
+        "name": "Kapoor",
+        "people": 4,
+        "date": "2027-01-02",
+        "time": "20:00",
+        "phone": null
       }
     }
   ]

@@ -6,10 +6,10 @@ A chat assistant that runs small language models (about 2B–7B parameters) enti
 
 - **Web chat interface** (`app/web_ui.py`): responses stream token by token, with code blocks formatted and a Stop button. Each browser tab keeps its own conversation (the last 5 exchanges are sent as context, and the server stores nothing). The model can be switched without restarting and is loaded as soon as it is chosen; temperature, maximum length and, for models that can think before answering, thinking are adjustable
 - **Tool calling with MCP** (`app/agent.py`, `app/mcp_server.py`): an MCP server provides three tools: a calculator that parses the expression itself and never runs code, the current time in any timezone, and live weather from [Open-Meteo](https://open-meteo.com). The agent gives them to the model with Ollama's native tool calling, runs the calls the model makes and sends back the results until it answers. It works in the web chat ("Use tools") and in the terminal, and the same server works with any MCP client
-- **Evaluation** (`app/benchmarks/evaluate.py`): every model answers the same 44 tasks and every answer is checked automatically against a known result (no model grades another):
-  - 22 factual and reasoning questions
-  - 16 tool tasks, checking the right tool, the right arguments and the right final answer, and that no tool is used when none is needed
-  - 6 structured-output tasks (extracting fields into JSON), with and without Ollama's schema enforcement
+- **Evaluation** (`app/benchmarks/evaluate.py`): every model answers the same 59 tasks and every answer is checked automatically against a known result (no model grades another):
+  - 30 questions: 10 factual, 12 reasoning and 8 harder reasoning problems
+  - 21 tool tasks, checking the right tool, the right arguments and the right final answer: single calls, 5 multi-step tasks (e.g. two weather calls and a subtraction), and 4 questions where no tool should be used
+  - 8 structured-output tasks (extracting fields into JSON, including several people in one text and a field that must be null), with and without Ollama's schema enforcement
   - speed (tokens per second, time per answer) and GPU memory, measured during the same runs
 - **Charts** of the evaluation results (`app/benchmarks/visualize_results.py`)
 
@@ -88,6 +88,7 @@ Optional environment variables:
 ### Evaluation
 
 ```bash
+pip install -r app/benchmarks/requirements.txt   # extra packages for the evaluation and charts
 python app/benchmarks/evaluate.py              # qwen3.5:4b (with and without thinking), lfm3, llama3.2:3b
 python app/benchmarks/evaluate.py --models llama3.2:3b --limit 3   # quick check
 python app/benchmarks/visualize_results.py     # charts from the newest results
@@ -112,7 +113,8 @@ Local-AI-Assistant/
     └── benchmarks/
         ├── evaluate.py                quality, tool use, structured output and speed
         ├── visualize_results.py       charts from the results
-        ├── prompts/test_suite.json    44 tasks with expected answers
+        ├── requirements.txt           extra packages for the evaluation
+        ├── prompts/test_suite.json    59 tasks with expected answers
         ├── results/                   saved results (JSON)
         └── visualizations/            charts (PNG)
 ```
@@ -122,4 +124,4 @@ Local-AI-Assistant/
 - Small local models have a knowledge cutoff and no internet access of their own; only the weather tool goes online. Small models also sometimes skip a tool or call it with wrong arguments.
 - Only recent exchanges are sent to the model (the last 5 in the web chat, the last 10 in the terminal chat), so it forgets the start of long conversations.
 - Speeds depend on the GPU and on what else is running; the numbers above are from one laptop.
-- 44 tasks show clear differences between models but are a small sample: one or two answers more or less change a score by several points.
+- 59 tasks show clear differences between models but are a small sample: one or two answers more or less change a score by several points.

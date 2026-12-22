@@ -74,10 +74,10 @@ def main():
     s = [v["summary"] for v in variants]
 
     # 1. accuracy by task
-    groups = ["Factual", "Reasoning", "Tool use", "Structured output\n(schema enforced)"]
-    values = [[x["factual_accuracy"], x["reasoning_accuracy"], x["tool_success"],
+    groups = ["Factual", "Reasoning", "Hard reasoning", "Tool use", "Structured output\n(schema enforced)"]
+    values = [[x["factual_accuracy"], x["reasoning_accuracy"], x.get("hard_reasoning_accuracy"), x["tool_success"],
                x["structured"].get("schema enforced", {}).get("correct")] for x in s]
-    fig, ax = plt.subplots(figsize=(10, 4.8))
+    fig, ax = plt.subplots(figsize=(11, 4.8))
     grouped_bars(ax, groups, labels, values)
     ax.set_title("Answer quality by task", loc="left")
     save(fig, "quality_by_task.png")
@@ -97,7 +97,7 @@ def main():
     for i, (label, x) in enumerate(zip(labels, s)):
         if "speed" not in x:
             continue
-        parts = [x["factual_accuracy"], x["reasoning_accuracy"], x["tool_success"],
+        parts = [x["factual_accuracy"], x["reasoning_accuracy"], x.get("hard_reasoning_accuracy"), x["tool_success"],
                  x["structured"].get("schema enforced", {}).get("correct")]
         parts = [p for p in parts if p is not None]
         score = sum(parts) / len(parts)
@@ -109,7 +109,7 @@ def main():
                     textcoords="offset points", fontsize=9, color=TEXT, va="top" if close else "center",
                     arrowprops={"arrowstyle": "-", "color": MUTED, "lw": 0.6} if close else None)
     ax.set_xlabel("median seconds per answer (lower is faster)")
-    ax.set_ylabel("average accuracy over the 4 tasks (%)")
+    ax.set_ylabel("average accuracy over the 5 task groups (%)")
     ax.set_ylim(0, 105)
     ax.set_xlim(0, longest * 1.35)  # room for the labels on the right
     ax.grid(True, color=GRID)

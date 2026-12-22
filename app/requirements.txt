@@ -1,17 +1,9 @@
-# Install with: pip install -r app/requirements.txt  (needs Python 3.11 or newer)
+# The app: web chat, terminal chat, agent and MCP server. Needs Python 3.11 or newer.
+# Install with: pip install -r app/requirements.txt
 
-# Web chat and talking to Ollama
 flask>=3.0,<4
 requests>=2.32,<3
 
 # Tools: MCP server and client, and timezone data (Windows has none built in)
 mcp>=2.4,<3
 tzdata
-
-# JSON validation in the benchmarks
-pydantic>=2.9,<3
-
-# Benchmarks: RAM/CPU use and charts
-psutil>=6.0
-matplotlib>=3.8,<4
-numpy>=1.26
