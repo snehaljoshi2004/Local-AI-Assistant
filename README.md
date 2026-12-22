@@ -1,7 +1,3 @@
-
-
-https://github.com/user-attachments/assets/3e381930-585f-44b3-b34e-630e710ade6d
-
 # Local AI Assistant
 
 [![CI](https://github.com/snehaljoshi2004/Local-AI-Assistant/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/snehaljoshi2004/Local-AI-Assistant/actions/workflows/ci.yml)
