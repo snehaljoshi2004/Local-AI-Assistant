@@ -1,6 +1,10 @@
 # Local AI Assistant
 
-A chat assistant that runs small language models (about 2B–7B parameters) entirely on a laptop through [Ollama](https://ollama.com), an agent that answers with tools from its own MCP server, and an evaluation that measures how well and how fast each model works on consumer hardware. Built with Python, Flask and the Ollama API.
+A chat assistant that runs small language models entirely on a laptop through [Ollama](https://ollama.com), an agent that answers with tools from its own MCP server, and an evaluation that measures how well and how fast each model works on consumer hardware. Built with Python, Flask and the Ollama API.
+
+**Live demo:** https://local-ai-assistant-17zn.onrender.com
+
+The live demo is the same app, but free hosting has no GPU and only 512 MB of memory, too little for a local model. So it answers with `openai/gpt-oss-20b` on [Groq](https://groq.com)'s servers, and the questions you type there are sent to Groq. The local models and every result below run on a laptop with Ollama. The demo sleeps when nobody uses it, so the first page can take about a minute to open, and it stops answering for a while once the day's free Groq requests are used up.
 
 ## Features
 
@@ -48,7 +52,14 @@ What the run shows:
 
 ## Installation
 
-Needs Python 3.11 or newer and [Ollama](https://ollama.com/download).
+What you need:
+
+- Python 3.11 or newer
+- [Ollama](https://ollama.com/download) and at least one model. `qwen3.5:4b` did best in the evaluation and used about 3.2 GB of GPU memory; `lfm3` is the smallest and fastest, at about 1.1 GB
+- A GPU is optional. Without one, Ollama runs the model on the CPU, which works but is slower (all speeds in this README were measured on a GPU)
+- An internet connection only for downloading, and for the weather tool. After that everything runs offline, and nothing you type leaves the computer
+
+Instead of Ollama, the app can also use your own free [Groq API key](https://console.groq.com) (set `GROQ_API_KEY`). Then no model or GPU is needed, but the answers come from Groq's servers, not your computer.
 
 ```bash
 git clone https://github.com/snehaljoshi2004/Local-AI-Assistant.git
@@ -61,10 +72,11 @@ pip install -r app/requirements.txt
 
 # Download the models
 ollama pull qwen3.5:4b
-ollama pull llama3.2:3b
+ollama pull llama3.2:3b   # optional: only for comparing models
+ollama pull lfm3          # optional: smallest and fastest
 ```
 
-The web chat starts with `qwen3.5:4b` if it is installed, otherwise `llama3.2:3b`, otherwise the first installed model. To rerun the older three-model comparison, also pull `phi3:mini` and `mistral`.
+The web chat starts with `qwen3.5:4b` if it is installed, otherwise `llama3.2:3b`, otherwise the first installed model. The evaluation compares all three.
 
 ## Usage
 
@@ -91,6 +103,10 @@ docker compose -f app/docker-compose.yml up --build
 ```
 
 Then open http://127.0.0.1:5000. The container reaches Ollama through `host.docker.internal` and is limited to 512 MB of memory, the size of a free hosting plan. Set `GROQ_API_KEY` in your shell before starting it to use Groq instead of Ollama.
+
+### Hosting the demo
+
+The live demo runs on [Render](https://render.com)'s free plan, which builds the Dockerfile itself. To host your own: create a Web Service from the repository with the Docker runtime, set **Root Directory** to `app`, add the environment variable `GROQ_API_KEY` with your Groq key, and set **Health Check Path** to `/health`. No other settings are needed; the app uses the port the host gives it.
 
 ### Tests
 
@@ -167,6 +183,7 @@ Local-AI-Assistant/
 
 ## Limitations
 
+- The live demo does not run locally: it uses a larger model on Groq's servers, has a daily request limit, and is slow to open after a quiet period.
 - Small local models have a knowledge cutoff and no internet access of their own; only the weather tool goes online. Small models also sometimes skip a tool or call it with wrong arguments.
 - Only recent exchanges are sent to the model (the last 5 in the web chat, the last 10 in the terminal chat), so it forgets the start of long conversations.
 - Speeds depend on the GPU and on what else is running; the numbers above are from one laptop and one run.

@@ -9,11 +9,13 @@ FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_ROOT_USER_ACTION=ignore
 
 WORKDIR /app
 
-# Packages first, so changing the code does not reinstall them
+# Packages first, so changing the code does not reinstall them. pip runs as root
+# on purpose (the image only holds this app); the app itself runs as appuser.
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
