@@ -1,111 +1,162 @@
-from flask import Flask, render_template_string, request, jsonify, Response
+"""Web chat for local models served by Ollama.
+
+Each browser tab keeps its own conversation and sends it with every message,
+so the server stores nothing between requests and users never share a chat.
+"""
+
 import json
+import os
+
+from flask import Flask, render_template_string, request, jsonify, Response
+
 import ollama_client as ollama
 
 app = Flask(__name__)
 
-class LLMWebUI:
-    def __init__(self):
-        self.current_model = "phi3:mini"  # phi3 is more stable
-        self.conversation_history = []
-        
-    def get_available_models(self):
-        """Get list of installed models from Ollama"""
+CONTEXT_MESSAGES = 10      # the last 5 exchanges are sent to the model
+MAX_MESSAGE_CHARS = 8000   # longest single message accepted
+MAX_TOKENS_LIMIT = 4096    # highest "Max Tokens" accepted
+BENCHMARK_PROMPT = "What is artificial intelligence? Answer in 2-3 sentences."
+
+# model name -> True/False: can it think before answering? (asked once per model)
+_can_think = {}
+
+
+def can_think(model):
+    if model not in _can_think:
         try:
-            return ollama.list_models()
+            _can_think[model] = "thinking" in ollama.model_capabilities(model)
         except ollama.OllamaError:
-            pass
-        return ["phi3:mini", "llama3.2:3b", "mistral"]
-    
-    def switch_model(self, model_name):
-        """Switch to different model"""
-        self.current_model = model_name
-        return f"Switched to model: {model_name}"
-    
-    def generate_response_stream(self, message, temperature=0.7, max_tokens=500):
-        """Generate streaming response from model with anti-repetition settings"""
-        
-        # Build conversation context
-        prompt = ""
-        for user_msg, assistant_msg in self.conversation_history[-5:]:
-            prompt += f"User: {user_msg}\n"
-            if assistant_msg:
-                prompt += f"Assistant: {assistant_msg}\n"
-        prompt += f"User: {message}\nAssistant: "
-        
-        try:
-            stream = ollama.Stream(self.current_model, prompt, {
-                "temperature": temperature,
-                "num_predict": max_tokens,
-                "repeat_penalty": 1.1,  # Prevents repetition
-                "repeat_last_n": 64,     # Look back for repeats
-                "top_k": 40,             # Limit token choices
-                "top_p": 0.9,            # Nucleus sampling
-                "stop": ["User:", "\nUser"]  # Stop at new user message
-            })
-            
-            full_response = ""
-            last_response = ""
-            repeat_count = 0
-            
-            for chunk in stream:
-                # Simple repetition detection
-                if chunk == last_response:
-                    repeat_count += 1
-                    if repeat_count > 3:  # Stop if repeating same character
-                        break
-                else:
-                    repeat_count = 0
-                    last_response = chunk
-                
-                full_response += chunk
-                yield full_response
-                        
-            # Add to history after complete response
-            if full_response and not full_response.isspace():
-                self.conversation_history.append([message, full_response])
-                # Keep only last 10 exchanges
-                if len(self.conversation_history) > 10:
-                    self.conversation_history = self.conversation_history[-10:]
-            
-        except Exception as e:
-            yield f"Error: {str(e)}"
-    
-    def clear_history(self):
-        """Clear conversation history"""
-        self.conversation_history = []
-        return "Conversation cleared"
-    
-    def benchmark_model(self, model_name):
-        """Run quick benchmark on selected model"""
-        test_prompt = "What is artificial intelligence? Answer in 2-3 sentences."
-        
-        try:
-            stream = ollama.Stream(model_name, test_prompt, {"temperature": 0, "repeat_penalty": 1.1})
-            for _ in stream:
-                pass
-            stats = stream.stats
-            
-            return {
-                "tokens_per_second": stats["tokens_per_second"],
-                "ttft_ms": stats["time_to_first_token_ms"],
-                "total_time": stats["total_time_seconds"],
-                "tokens": stats["tokens_generated"]
-            }
-        except Exception as e:
-            return {"error": str(e)}
+            return False  # not cached: Ollama may be off or the model missing
+    return _can_think[model]
 
-# Initialize the LLM interface
-llm = LLMWebUI()
 
-# HTML Template with better UI
-HTML_TEMPLATE = """
+class BadRequest(ValueError):
+    """The browser sent something invalid."""
+
+
+def read_model(data):
+    if not isinstance(data, dict):
+        raise BadRequest("Expected a JSON object.")
+    model = data.get("model")
+    if not isinstance(model, str) or not model.strip() or len(model) > 200:
+        raise BadRequest("Choose a model.")
+    return model
+
+
+def read_number(data, key, default, low, high, cast):
+    value = data.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise BadRequest(f"{key} must be a number.")
+    if not low <= value <= high:
+        raise BadRequest(f"{key} must be between {low} and {high}.")
+    return cast(value)
+
+
+def read_chat_request(data):
+    """Check everything the browser sent for /chat."""
+    model = read_model(data)
+    messages = data.get("messages")
+    if not isinstance(messages, list) or not messages:
+        raise BadRequest("No messages sent.")
+    clean = []
+    for m in messages[-CONTEXT_MESSAGES:]:
+        if (not isinstance(m, dict) or m.get("role") not in ("user", "assistant")
+                or not isinstance(m.get("content"), str)):
+            raise BadRequest("Each message needs a role (user or assistant) and text.")
+        if len(m["content"]) > MAX_MESSAGE_CHARS:
+            raise BadRequest(f"Messages can be at most {MAX_MESSAGE_CHARS} characters.")
+        clean.append({"role": m["role"], "content": m["content"]})
+    if clean[-1]["role"] != "user" or not clean[-1]["content"].strip():
+        raise BadRequest("The last message must be a question from the user.")
+    options = {
+        "temperature": read_number(data, "temperature", 0.7, 0, 2, float),
+        "num_predict": read_number(data, "max_tokens", 300, 1, MAX_TOKENS_LIMIT, int),
+    }
+    think = data.get("think", False)
+    if not isinstance(think, bool):
+        raise BadRequest("think must be true or false.")
+    return model, clean, options, think
+
+
+@app.errorhandler(BadRequest)
+def bad_request(error):
+    return jsonify({"error": str(error)}), 400
+
+
+@app.errorhandler(ollama.OllamaError)
+def ollama_error(error):
+    return jsonify({"error": str(error)}), 502
+
+
+@app.route('/')
+def index():
+    startup_error = None
+    try:
+        models = ollama.list_models()
+        if not models:
+            startup_error = "No models installed. Run: ollama pull qwen3.5:4b"
+    except ollama.OllamaError as e:
+        models, startup_error = [], str(e)
+    return render_template_string(
+        HTML_TEMPLATE,
+        models=models,
+        current_model=ollama.pick_default_model(models),
+        startup_error=startup_error,
+        context_messages=CONTEXT_MESSAGES,
+        max_tokens_limit=MAX_TOKENS_LIMIT,
+    )
+
+
+@app.route('/load', methods=['POST'])
+def load():
+    model = read_model(request.get_json(silent=True))
+    seconds = ollama.load_model(model)
+    return jsonify({"seconds": seconds, "can_think": can_think(model)})
+
+
+@app.route('/chat', methods=['POST'])
+def chat():
+    model, messages, options, think = read_chat_request(request.get_json(silent=True))
+    stream = ollama.Stream(model, messages=messages, options=options,
+                           think=think if can_think(model) else None)
+
+    def events():
+        # If the browser stops reading (Stop button or closed tab), this generator
+        # is closed, which closes the connection to Ollama and stops the model.
+        try:
+            for kind, text in stream.events():
+                yield "data: " + json.dumps({"type": kind, "text": text}) + "\n\n"
+            yield "data: " + json.dumps({"type": "done", "stats": stream.stats}) + "\n\n"
+        except ollama.OllamaError as e:
+            yield "data: " + json.dumps({"type": "error", "message": str(e)}) + "\n\n"
+
+    return Response(events(), mimetype='text/event-stream',
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.route('/benchmark', methods=['POST'])
+def benchmark():
+    """Speed of one short answer. The model is loaded first, so loading time
+    is reported separately instead of being counted as generation time."""
+    model = read_model(request.get_json(silent=True))
+    load_seconds = ollama.load_model(model)
+    stream = ollama.Stream(model, messages=[{"role": "user", "content": BENCHMARK_PROMPT}],
+                           options={"temperature": 0},
+                           think=False if can_think(model) else None)
+    for _ in stream:
+        pass
+    return jsonify({**stream.stats, "load_seconds": load_seconds})
+
+
+HTML_TEMPLATE = r"""
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Local AI Assistant</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>">
     <style>
         * {
             margin: 0;
@@ -317,6 +368,71 @@ HTML_TEMPLATE = """
             color: #aaa;
             border-left: 3px solid #e94560;
         }
+        
+        /* code blocks and inline code in answers */
+        .message-content pre {
+            background: #0b1730;
+            padding: 10px 12px;
+            border-radius: 8px;
+            overflow-x: auto;
+            margin: 6px 0;
+            white-space: pre;
+        }
+        
+        .message-content code {
+            font-family: Consolas, 'Courier New', monospace;
+            font-size: 13px;
+        }
+        
+        .message-content :not(pre) > code {
+            background: #0b1730;
+            padding: 1px 5px;
+            border-radius: 4px;
+        }
+        
+        /* the model's thinking, folded away by default */
+        details.thinking {
+            color: #aaa;
+            font-size: 13px;
+            margin-bottom: 8px;
+        }
+        
+        details.thinking summary {
+            cursor: pointer;
+        }
+        
+        details.thinking div {
+            border-left: 2px solid #533483;
+            padding-left: 8px;
+            margin-top: 6px;
+        }
+        
+        .message.error .message-content {
+            border-color: #dc2626;
+            color: #fca5a5;
+        }
+        
+        .note {
+            color: #aaa;
+            font-size: 12px;
+        }
+        
+        input[type="checkbox"] {
+            width: 16px;
+            height: 16px;
+            padding: 0;
+        }
+        
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        #stop-btn {
+            display: none;
+            background: #555;
+        }
     </style>
 </head>
 <body>
@@ -329,7 +445,7 @@ HTML_TEMPLATE = """
         <div class="controls">
             <div class="control-group">
                 <label>Model:</label>
-                <select id="model-select">
+                <select id="model-select" {% if not models %}disabled{% endif %}>
                     {% for model in models %}
                     <option value="{{ model }}" {% if model == current_model %}selected{% endif %}>{{ model }}</option>
                     {% endfor %}
@@ -344,7 +460,12 @@ HTML_TEMPLATE = """
             
             <div class="control-group">
                 <label>Max Tokens:</label>
-                <input type="number" id="max-tokens" min="50" max="1000" value="300" step="50">
+                <input type="number" id="max-tokens" min="50" max="{{ max_tokens_limit }}" value="300" step="50">
+            </div>
+            
+            <div class="control-group" title="Only for models that can think before answering">
+                <label for="think">Think first:</label>
+                <input type="checkbox" id="think" disabled>
             </div>
             
             <button id="benchmark-btn">Benchmark</button>
@@ -353,8 +474,9 @@ HTML_TEMPLATE = """
         
         <div class="chat-container" id="chat-container">
             <div class="message assistant">
-                <div class="message-content">
-                    👋 Hello! I'm your local AI assistant.<br><br>
+                <!-- normal white-space: this message is HTML, so its indentation must not show -->
+                <div class="message-content" style="white-space: normal;">
+                    Hello! I'm your local AI assistant.<br><br>
                     <strong>Note about weather questions:</strong> I run entirely offline, so I don't have access to real-time weather data. I can help with general information, coding, creative writing, reasoning, and more!<br><br>
                     Try asking me about:
                     <ul style="margin-top: 8px;">
@@ -370,95 +492,76 @@ HTML_TEMPLATE = """
         <div class="input-area">
             <textarea id="message-input" rows="2" placeholder="Type your message here..."></textarea>
             <button id="send-btn">Send</button>
+            <button id="stop-btn">Stop</button>
         </div>
         
         <div class="status" id="status">
-             Ready | Model: {{ current_model }}
+            {% if startup_error %}{{ startup_error }}{% else %}Loading {{ current_model }}...{% endif %}
         </div>
     </div>
     
     <script>
+        const MODELS = {{ models|tojson }};
+        const CONTEXT_MESSAGES = {{ context_messages }};
+        
         const chatContainer = document.getElementById('chat-container');
         const messageInput = document.getElementById('message-input');
         const sendBtn = document.getElementById('send-btn');
+        const stopBtn = document.getElementById('stop-btn');
         const clearBtn = document.getElementById('clear-btn');
         const modelSelect = document.getElementById('model-select');
         const temperatureSlider = document.getElementById('temperature');
         const tempValue = document.getElementById('temp-value');
         const maxTokensInput = document.getElementById('max-tokens');
+        const thinkBox = document.getElementById('think');
         const benchmarkBtn = document.getElementById('benchmark-btn');
         const statusDiv = document.getElementById('status');
         
+        // This tab's conversation. It lives only in this page and is sent with
+        // every message, so other tabs and other users never see it.
+        let history = [];
+        let busy = false;          // a reply is streaming or a model is loading
+        let controller = null;     // lets the Stop button cancel the reply
+        
         temperatureSlider.addEventListener('input', function() {
-            tempValue.textContent = this.value;
+            tempValue.textContent = parseFloat(this.value).toFixed(2);
         });
         
-        async function sendMessage() {
-            const message = messageInput.value.trim();
-            if (!message) return;
-            
-            // Add user message to chat
-            addMessage(message, 'user');
-            messageInput.value = '';
-            
-            // Add typing indicator
-            const typingId = addTypingIndicator();
-            
-            try {
-                // Get streaming response
-                const response = await fetch('/chat', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        message: message,
-                        temperature: parseFloat(temperatureSlider.value),
-                        max_tokens: parseInt(maxTokensInput.value)
-                    })
-                });
-                
-                const reader = response.body.getReader();
-                const decoder = new TextDecoder();
-                let assistantMessage = '';
-                let messageDiv = null;
-                
-                while (true) {
-                    const {done, value} = await reader.read();
-                    if (done) break;
-                    
-                    const chunk = decoder.decode(value);
-                    const lines = chunk.split('\\n');
-                    
-                    for (const line of lines) {
-                        if (line.startsWith('data: ')) {
-                            const data = line.slice(6);
-                            if (data === '[DONE]') continue;
-                            
-                            try {
-                                const parsed = JSON.parse(data);
-                                if (parsed.response) {
-                                    assistantMessage = parsed.response;
-                                    
-                                    if (!messageDiv) {
-                                        removeTypingIndicator(typingId);
-                                        messageDiv = addMessage(assistantMessage, 'assistant');
-                                    } else {
-                                        updateMessage(messageDiv, assistantMessage);
-                                    }
-                                }
-                            } catch (e) {}
-                        }
-                    }
+        function setBusy(value) {
+            busy = value;
+            const noModel = MODELS.length === 0;
+            sendBtn.disabled = value || noModel;
+            benchmarkBtn.disabled = value || noModel;
+            modelSelect.disabled = value || noModel;
+        }
+        
+        function setStatus(text) {
+            statusDiv.textContent = text;
+        }
+        
+        // ---------- showing messages ----------
+        
+        function escapeHtml(text) {
+            return text.replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+        }
+        
+        // A small, safe Markdown subset: ``` code blocks, `inline code` and **bold**.
+        // Everything is escaped first, so the model's text can never become HTML.
+        function renderMarkdown(text) {
+            const parts = text.split('```');
+            return parts.map((part, i) => {
+                if (i % 2 === 1) {
+                    // inside a code block: drop the language name on the first line
+                    const code = part.replace(/^[\w+-]*\n/, '');
+                    return '<pre><code>' + escapeHtml(code) + '</code></pre>';
                 }
-                
-                if (!messageDiv) {
-                    removeTypingIndicator(typingId);
-                }
-            } catch (error) {
-                removeTypingIndicator(typingId);
-                addMessage('Error: Could not connect to server', 'assistant');
-            }
-            
-            scrollToBottom();
+                // the line breaks next to a code block are already shown by the block itself
+                if (i > 0) part = part.replace(/^\n/, '');
+                if (i < parts.length - 1) part = part.replace(/\n$/, '');
+                return escapeHtml(part)
+                    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+                    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+            }).join('');
         }
         
         function addMessage(text, role) {
@@ -473,15 +576,8 @@ HTML_TEMPLATE = """
             return contentDiv;
         }
         
-        function updateMessage(element, text) {
-            element.textContent = text;
-            scrollToBottom();
-        }
-        
         function addTypingIndicator() {
-            const id = 'typing-' + Date.now();
             const typingDiv = document.createElement('div');
-            typingDiv.id = id;
             typingDiv.className = 'message assistant';
             typingDiv.innerHTML = `
                 <div class="typing-indicator">
@@ -490,136 +586,234 @@ HTML_TEMPLATE = """
             `;
             chatContainer.appendChild(typingDiv);
             scrollToBottom();
-            return id;
-        }
-        
-        function removeTypingIndicator(id) {
-            const element = document.getElementById(id);
-            if (element) element.remove();
+            return typingDiv;
         }
         
         function scrollToBottom() {
             chatContainer.scrollTop = chatContainer.scrollHeight;
         }
         
-        async function clearChat() {
-            await fetch('/clear', {method: 'POST'});
-            chatContainer.innerHTML = '';
-            addMessage('Conversation cleared. How can I help you?', 'assistant');
-            statusDiv.textContent = ' Conversation cleared';
-            setTimeout(() => {
-                statusDiv.textContent = ' Ready | Model: ' + modelSelect.value;
-            }, 2000);
-        }
+        // ---------- talking to the server ----------
         
-        async function switchModel() {
-            const model = modelSelect.value;
-            const response = await fetch('/switch_model', {
+        async function postJson(url, body, signal) {
+            const response = await fetch(url, {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({model: model})
+                body: JSON.stringify(body),
+                signal: signal
             });
-            const data = await response.json();
-            statusDiv.textContent = ` ${data.status}`;
-            setTimeout(() => {
-                statusDiv.textContent = ' Ready | Model: ' + model;
-            }, 2000);
+            if (!response.ok) {
+                let message = `Server error ${response.status}`;
+                try { message = (await response.json()).error || message; } catch (e) {}
+                throw new Error(message);
+            }
+            return response;
+        }
+        
+        // Reads the server's stream of "data: {...}" events. A network read can
+        // end in the middle of an event, so unfinished text is kept for the next read.
+        async function readEvents(response, onEvent) {
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            while (true) {
+                const {done, value} = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, {stream: true});
+                const events = buffer.split('\n\n');
+                buffer = events.pop();
+                for (const event of events) {
+                    if (event.startsWith('data: ')) onEvent(JSON.parse(event.slice(6)));
+                }
+            }
+        }
+        
+        async function sendMessage() {
+            const message = messageInput.value.trim();
+            if (!message || busy || MODELS.length === 0) return;
+            
+            addMessage(message, 'user');
+            messageInput.value = '';
+            history.push({role: 'user', content: message});
+            
+            setBusy(true);
+            sendBtn.style.display = 'none';
+            stopBtn.style.display = 'inline-block';
+            controller = new AbortController();
+            
+            const model = modelSelect.value;
+            const typing = addTypingIndicator();
+            let bubble = null, thinkingDiv = null, answerDiv = null;
+            let answer = '', thinking = '', stats = null, failed = false, stopped = false;
+            
+            function ensureBubble() {
+                if (bubble) return;
+                typing.remove();
+                bubble = addMessage('', 'assistant');
+                answerDiv = document.createElement('div');
+                bubble.appendChild(answerDiv);
+            }
+            
+            setStatus(`Generating | Model: ${model}`);
+            try {
+                const response = await postJson('/chat', {
+                    model: model,
+                    messages: history.slice(-CONTEXT_MESSAGES),
+                    temperature: parseFloat(temperatureSlider.value),
+                    max_tokens: parseInt(maxTokensInput.value) || 300,
+                    think: thinkBox.checked
+                }, controller.signal);
+                
+                await readEvents(response, event => {
+                    if (event.type === 'thinking') {
+                        ensureBubble();
+                        if (!thinkingDiv) {
+                            const details = document.createElement('details');
+                            details.className = 'thinking';
+                            details.innerHTML = '<summary>Thinking</summary>';
+                            thinkingDiv = document.createElement('div');
+                            details.appendChild(thinkingDiv);
+                            bubble.insertBefore(details, answerDiv);
+                        }
+                        thinking += event.text;
+                        thinkingDiv.textContent = thinking;
+                    } else if (event.type === 'text') {
+                        ensureBubble();
+                        answer += event.text;
+                        answerDiv.innerHTML = renderMarkdown(answer);
+                    } else if (event.type === 'done') {
+                        stats = event.stats;
+                    } else if (event.type === 'error') {
+                        throw new Error(event.message);
+                    }
+                    scrollToBottom();
+                });
+            } catch (error) {
+                if (error.name === 'AbortError') {
+                    stopped = true;
+                } else {
+                    failed = true;
+                    typing.remove();
+                    if (bubble) bubble.parentElement.remove();
+                    const errorDiv = addMessage('Error: ' + error.message, 'assistant');
+                    errorDiv.parentElement.classList.add('error');
+                    // forget the question, so sending it again doesn't repeat it
+                    history.pop();
+                }
+            }
+            
+            if (!failed) {
+                typing.remove();
+                ensureBubble();
+                let note = '';
+                if (stopped) note = 'Stopped.';
+                else if (stats && stats.done_reason === 'length')
+                    note = answer ? 'Stopped at the Max Tokens limit.'
+                                  : 'The model used all of Max Tokens while thinking. Raise Max Tokens or turn off Think first.';
+                else if (!answer) note = '(The model gave an empty answer.)';
+                if (note) {
+                    const noteDiv = document.createElement('div');
+                    noteDiv.className = 'note';
+                    noteDiv.textContent = note;
+                    bubble.appendChild(noteDiv);
+                }
+                if (answer) history.push({role: 'assistant', content: answer});
+                else history.pop();   // no answer: drop the question so the turns stay paired
+                
+                if (stats && stats.tokens_per_second)
+                    setStatus(`Ready | Model: ${model} | last answer: ${stats.tokens_generated} tokens at ${stats.tokens_per_second} tok/s`);
+                else
+                    setStatus(`Ready | Model: ${model}`);
+            } else {
+                setStatus(`Ready | Model: ${model}`);
+            }
+            
+            controller = null;
+            stopBtn.style.display = 'none';
+            sendBtn.style.display = 'inline-block';
+            setBusy(false);
+            scrollToBottom();
+            messageInput.focus();
+        }
+        
+        function stopReply() {
+            if (controller) controller.abort();
+        }
+        
+        function clearChat() {
+            if (busy) return;
+            history = [];
+            chatContainer.innerHTML = '';
+            addMessage('Conversation cleared. How can I help you?', 'assistant');
+            setStatus(`Ready | Model: ${modelSelect.value}`);
+        }
+        
+        // Loads the chosen model into memory now, so the first message doesn't wait for it
+        async function loadModel() {
+            const model = modelSelect.value;
+            if (!model) return;
+            setBusy(true);
+            setStatus(`Loading ${model}...`);
+            try {
+                const data = await (await postJson('/load', {model: model})).json();
+                thinkBox.disabled = !data.can_think;
+                if (!data.can_think) thinkBox.checked = false;
+                setStatus(`Ready | Model: ${model} | loaded in ${data.seconds} s`);
+            } catch (error) {
+                setStatus(`Could not load ${model}: ${error.message}`);
+            }
+            setBusy(false);
         }
         
         async function runBenchmark() {
+            if (busy) return;
             const model = modelSelect.value;
-            statusDiv.textContent = ' Running benchmark...';
-            benchmarkBtn.disabled = true;
-            
-            const response = await fetch('/benchmark', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({model: model})
-            });
-            const data = await response.json();
-            
-            if (data.error) {
-                statusDiv.textContent = `Benchmark failed: ${data.error}`;
-            } else {
-                statusDiv.innerHTML = ` Benchmark: ${data.tokens_per_second} tok/s | TTFT: ${data.ttft_ms}ms | Total: ${data.total_time}s`;
-                addMessage(`**Benchmark Results for ${model}:**\n- Tokens/Second: ${data.tokens_per_second}\n- Time to First Token: ${data.ttft_ms}ms\n- Total Time: ${data.total_time}s\n- Tokens Generated: ${data.tokens}`, 'assistant');
+            setBusy(true);
+            setStatus(`Running benchmark on ${model}...`);
+            try {
+                const data = await (await postJson('/benchmark', {model: model})).json();
+                addMessage(`Benchmark results for ${model}:\n` +
+                    `- Tokens/second: ${data.tokens_per_second}\n` +
+                    `- Time to first token: ${data.time_to_first_token_ms} ms\n` +
+                    `- Total time: ${data.total_time_seconds} s\n` +
+                    `- Tokens generated: ${data.tokens_generated}\n` +
+                    `- Model loading before the test: ${data.load_seconds} s (not counted above)`, 'assistant');
+                setStatus(`Ready | Model: ${model} | benchmark: ${data.tokens_per_second} tok/s`);
+            } catch (error) {
+                setStatus(`Benchmark failed: ${error.message}`);
             }
-            
-            benchmarkBtn.disabled = false;
-            setTimeout(() => {
-                statusDiv.textContent = ' Ready | Model: ' + modelSelect.value;
-            }, 5000);
+            setBusy(false);
         }
         
         sendBtn.addEventListener('click', sendMessage);
-        messageInput.addEventListener('keypress', (e) => {
+        stopBtn.addEventListener('click', stopReply);
+        messageInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 sendMessage();
             }
         });
         clearBtn.addEventListener('click', clearChat);
-        modelSelect.addEventListener('change', switchModel);
+        modelSelect.addEventListener('change', loadModel);
         benchmarkBtn.addEventListener('click', runBenchmark);
+        
+        if (MODELS.length === 0) setBusy(false);   // disables Send and Benchmark
+        else loadModel();
     </script>
 </body>
 </html>
 """
 
-@app.route('/')
-def index():
-    return render_template_string(
-        HTML_TEMPLATE,
-        models=llm.get_available_models(),
-        current_model=llm.current_model
-    )
-
-@app.route('/chat', methods=['POST'])
-def chat():
-    data = request.json
-    message = data.get('message', '')
-    temperature = data.get('temperature', 0.7)
-    max_tokens = data.get('max_tokens', 300)
-    
-    def generate():
-        for response in llm.generate_response_stream(message, temperature, max_tokens):
-            yield f"data: {json.dumps({'response': response})}\n\n"
-        yield "data: [DONE]\n\n"
-    
-    return Response(generate(), mimetype='text/event-stream')
-
-@app.route('/clear', methods=['POST'])
-def clear():
-    llm.clear_history()
-    return jsonify({"status": "cleared"})
-
-@app.route('/switch_model', methods=['POST'])
-def switch_model():
-    data = request.json
-    model = data.get('model')
-    status = llm.switch_model(model)
-    return jsonify({"status": status})
-
-@app.route('/benchmark', methods=['POST'])
-def benchmark():
-    data = request.json
-    model = data.get('model')
-    results = llm.benchmark_model(model)
-    return jsonify(results)
-
 if __name__ == '__main__':
+    # HOST=0.0.0.0 makes it reachable from other machines (needed inside Docker)
+    host = os.environ.get("HOST", "127.0.0.1")
+    port = int(os.environ.get("PORT", "5000"))
     print("\n" + "="*60)
-    print("STARTING WEB INTERFACE (Fixed Version)")
+    print("LOCAL AI ASSISTANT - WEB CHAT")
     print("="*60)
-    print("\nServer running at: http://127.0.0.1:5000")
-    print("Open this URL in your browser")
-    print("\n Tips:")
-    print("   - Use phi3:mini for best results (most stable)")
-    print("   - Lower temperature (0.3-0.5) for factual answers")
-    print("   - Increase temperature (0.7-0.9) for creative responses")
-    print("\n  Note: The model cannot access real-time data like weather")
-    print("   since it runs completely offline.")
+    print(f"\nOpen http://127.0.0.1:{port} in your browser")
+    print(f"Ollama: {ollama.OLLAMA_URL}")
     print("\nPress Ctrl+C to stop the server")
     print("="*60 + "\n")
     
-    app.run(debug=True, host='127.0.0.1', port=5000, threaded=True)
+    app.run(host=host, port=port, threaded=True)

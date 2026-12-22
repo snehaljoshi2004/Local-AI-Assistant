@@ -4,7 +4,7 @@ A chat assistant that runs small language models (3B–7B parameters) entirely o
 
 ## Features
 
-- **Web chat interface** (`app/web_ui.py`): responses stream token by token, the model can be switched without restarting, temperature and maximum length are adjustable, and the last 5 exchanges are sent as context
+- **Web chat interface** (`app/web_ui.py`): responses stream token by token, with code blocks formatted and a Stop button. Each browser tab keeps its own conversation (the last 5 exchanges are sent as context, and the server stores nothing). The model can be switched without restarting and is loaded as soon as it is chosen; temperature, maximum length and, for models that can think before answering, thinking are adjustable
 - **Benchmark suite**: time to first token, tokens per second and response length for every prompt, with RAM and CPU use and the model's memory (as reported by Ollama) recorded for each run
 - **Structured output check**: asks the model for JSON, validates it with Pydantic schemas and retries once if it is invalid
 - **Temperature experiment**: runs the same prompts at temperature 0 and 0.7 and compares how much the outputs vary

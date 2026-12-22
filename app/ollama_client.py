@@ -13,6 +13,9 @@ import requests
 # Set OLLAMA_URL to use another address, e.g. http://host.docker.internal:11434
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 
+# Models to start with, best first, if installed (see pick_default_model)
+PREFERRED_MODELS = ["qwen3.5:4b", "llama3.2:3b"]
+
 # Seconds to wait for Ollama. Loading a 7B model for the first time can be slow.
 TIMEOUT = 300
 
@@ -43,6 +46,8 @@ def list_models():
     try:
         response = requests.get(f"{OLLAMA_URL}/api/tags", timeout=10)
         response.raise_for_status()
+    except requests.ConnectionError:
+        raise OllamaError(f"Cannot reach Ollama at {OLLAMA_URL}. Is Ollama running?") from None
     except requests.RequestException as e:
         raise OllamaError(f"Cannot list models from Ollama at {OLLAMA_URL}: {e}") from None
     return [m["name"] for m in response.json().get("models", [])]
@@ -64,6 +69,29 @@ def model_memory_mb(model):
     return None, None
 
 
+def model_capabilities(model):
+    """What a model can do, from Ollama: e.g. ["completion", "tools", "thinking"]."""
+    return _post("/api/show", {"model": model}).json().get("capabilities", [])
+
+
+def pick_default_model(installed):
+    """The model to start with: DEFAULT_MODEL if set and installed, else the
+    first installed model from PREFERRED_MODELS, else the first installed one."""
+    wanted = os.environ.get("DEFAULT_MODEL")
+    for name in ([wanted] if wanted else []) + PREFERRED_MODELS:
+        if name in installed:
+            return name
+    return installed[0] if installed else None
+
+
+def load_model(model):
+    """Load a model into memory without asking it anything.
+    Returns the seconds it took (close to 0 if it was already loaded)."""
+    start = time.perf_counter()
+    _post("/api/chat", {"model": model, "messages": [], "stream": False})
+    return round(time.perf_counter() - start, 2)
+
+
 def generate(model, prompt, options=None):
     """Return the whole answer to a prompt as one string."""
     payload = {"model": model, "prompt": prompt, "stream": False, "options": options or {}}
@@ -78,21 +106,42 @@ class Stream:
         for text in stream:
             print(text, end="")
         print(stream.stats["tokens_per_second"])
+
+    Pass messages=[{"role": "user", "content": "Hi"}, ...] instead of a prompt
+    to send a whole conversation (Ollama's chat API). For models that can think
+    before answering, think=True or False turns that on or off; leave it None
+    for models that can't, because only thinking models accept it.
+    Use .events() instead of iterating to also get the thinking text.
     """
 
-    def __init__(self, model, prompt, options=None):
+    def __init__(self, model, prompt=None, options=None, messages=None, think=None):
         self.model = model
         self.prompt = prompt
+        self.messages = messages
         self.options = options or {}
+        self.think = think
         self.stats = None
 
     def __iter__(self):
-        payload = {"model": self.model, "prompt": self.prompt, "stream": True,
-                   "options": self.options}
+        for kind, text in self.events():
+            if kind == "text":
+                yield text
+
+    def events(self):
+        """Yield ("thinking", text) and ("text", text) pieces as they arrive."""
+        if self.messages is not None:
+            path = "/api/chat"
+            payload = {"model": self.model, "messages": self.messages}
+        else:
+            path = "/api/generate"
+            payload = {"model": self.model, "prompt": self.prompt}
+        payload.update({"stream": True, "options": self.options})
+        if self.think is not None:
+            payload["think"] = self.think
         start = time.perf_counter()
         first_token = None
         final = {}
-        response = _post("/api/generate", payload, stream=True)
+        response = _post(path, payload, stream=True)
         with response:
             for line in response.iter_lines():
                 if not line:
@@ -100,11 +149,13 @@ class Stream:
                 data = json.loads(line)
                 if "error" in data:
                     raise OllamaError(f"Ollama error: {data['error']}")
-                text = data.get("response", "")
-                if text:
-                    if first_token is None:
-                        first_token = time.perf_counter() - start
-                    yield text
+                part = data.get("message", data)  # chat puts the text in "message"
+                for kind, key in (("thinking", "thinking"), ("text", "content" if self.messages is not None else "response")):
+                    text = part.get(key) or ""
+                    if text:
+                        if first_token is None:
+                            first_token = time.perf_counter() - start
+                        yield kind, text
                 if data.get("done"):
                     final = data
         self.stats = make_stats(final, first_token, time.perf_counter() - start)
@@ -127,4 +178,6 @@ def make_stats(final, first_token_seconds, wall_seconds):
         "prompt_processing_ms": round(prompt_s * 1000, 1),
         "model_load_ms": round(final.get("load_duration", 0) / ns * 1000, 1),
         "total_time_seconds": round(wall_seconds, 3),
+        # "stop" = finished, "length" = hit the max tokens limit
+        "done_reason": final.get("done_reason"),
     }
