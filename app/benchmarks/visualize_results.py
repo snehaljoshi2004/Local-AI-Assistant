@@ -1,151 +1,122 @@
+"""Charts from the newest evaluation results (results/eval_*.json).
+
+    python app/benchmarks/visualize_results.py
+"""
+
 import json
+import sys
+from pathlib import Path
+
 import matplotlib
 matplotlib.use("Agg")  # save charts to files without opening windows
 import matplotlib.pyplot as plt
 import numpy as np
-from pathlib import Path
 
 # Folder of this script, so it works no matter where it is run from
 BASE_DIR = Path(__file__).resolve().parent
+RESULTS_DIR = BASE_DIR / "results"
+CHARTS_DIR = BASE_DIR / "visualizations"
 
-# Set style for better looking plots
-plt.style.use('seaborn-v0_8-darkgrid')  # built into matplotlib
-COLORS = plt.cm.tab10.colors
+# One colour per model setup, always in this order (a colour-blind-safe palette)
+COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
+TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 
-class BenchmarkVisualizer:
-    def __init__(self, results_dir=BASE_DIR / "results"):
-        self.results_dir = Path(results_dir)
-        self.output_dir = BASE_DIR / "visualizations"
-        self.output_dir.mkdir(parents=True, exist_ok=True)
-        
-    def load_latest_phase3_results(self):
-        """Load the most recent phase3 comparison results"""
-        phase3_files = list(self.results_dir.glob("phase3_comparison_*.json"))
-        if not phase3_files:
-            raise FileNotFoundError("No phase3 comparison results found")
-        
-        # file names end in the date and time of the run, so the last name is the newest
-        latest = max(phase3_files, key=lambda x: x.name)
-        with open(latest, 'r') as f:
-            return json.load(f)
-    
-    def create_performance_comparison_chart(self, data):
-        """Create bar chart comparing model performance"""
-        models = list(data["models"].keys())
-        tokens_per_sec = [data["models"][m]["overall"]["avg_tokens_per_second"] for m in models]
-        
-        # Clean model names for display
-        display_names = [m.replace(":", "\n").upper() for m in models]
-        
-        fig, ax = plt.subplots(figsize=(10, 6))
-        bars = ax.bar(display_names, tokens_per_sec, color=COLORS[:len(models)])
-        
-        # Add value labels on bars
-        for bar, value in zip(bars, tokens_per_sec):
-            height = bar.get_height()
-            ax.text(bar.get_x() + bar.get_width()/2., height + 0.5,
-                    f'{value:.1f}', ha='center', va='bottom', fontsize=10, fontweight='bold')
-        
-        ax.set_xlabel('Model', fontsize=12, fontweight='bold')
-        ax.set_ylabel('Tokens Per Second', fontsize=12, fontweight='bold')
-        ax.set_title('Model Performance Comparison\nHigher is Better', fontsize=14, fontweight='bold')
-        ax.set_ylim(0, max(tokens_per_sec) * 1.15)
-        ax.grid(axis='y', alpha=0.3)
-        
-        plt.tight_layout()
-        plt.savefig(self.output_dir / 'performance_comparison.png', dpi=150, bbox_inches='tight')
-        plt.close(fig)
-        print(f" Saved: {self.output_dir / 'performance_comparison.png'}")
-    
-    def create_category_breakdown_chart(self, data):
-        """Create grouped bar chart for category performance"""
-        models = list(data["models"].keys())
-        categories = ['factual', 'reasoning', 'coding', 'creative']
-        
-        fig, ax = plt.subplots(figsize=(12, 6))
-        
-        # Create grouped bar chart
-        x = np.arange(len(categories))
-        width = 0.25
-        highest = 0
-        
-        for i, model in enumerate(models):
-            by_category = data["models"][model]["by_category"]
-            values = [by_category.get(cat, {}).get("avg_tokens_per_second", 0) for cat in categories]
-            highest = max([highest] + values)
-            
-            offset = (i - len(models)/2 + 0.5) * width
-            bars = ax.bar(x + offset, values, width, label=model.upper(), color=COLORS[i])
-            
-            # Add value labels
-            for bar, val in zip(bars, values):
-                if val > 0:
-                    ax.text(bar.get_x() + bar.get_width()/2., bar.get_height() + 0.5,
-                           f'{val:.1f}', ha='center', va='bottom', fontsize=8)
-        
-        ax.set_xlabel('Category', fontsize=12, fontweight='bold')
-        ax.set_ylabel('Tokens Per Second', fontsize=12, fontweight='bold')
-        ax.set_title('Performance by Category Across Models', fontsize=14, fontweight='bold')
-        ax.set_xticks(x)
-        ax.set_xticklabels([c.capitalize() for c in categories])
-        ax.set_ylim(0, highest * 1.25)  # room above the bars for the legend
-        ax.legend(loc='upper right')
-        ax.grid(axis='y', alpha=0.3)
-        
-        plt.tight_layout()
-        plt.savefig(self.output_dir / 'category_breakdown.png', dpi=150, bbox_inches='tight')
-        plt.close(fig)
-        print(f" Saved: {self.output_dir / 'category_breakdown.png'}")
-    
-    def create_ttft_comparison_chart(self, data):
-        """Create chart comparing Time To First Token"""
-        models = list(data["models"].keys())
-        ttft_values = [data["models"][m]["overall"]["avg_time_to_first_token_ms"] for m in models]
-        
-        fig, ax = plt.subplots(figsize=(10, 6))
-        
-        # Create horizontal bar chart
-        y_pos = np.arange(len(models))
-        bars = ax.barh(y_pos, ttft_values, color=COLORS[:len(models)])
-        
-        # Add value labels
-        # labels just past each bar; room for them on the right
-        for bar, value in zip(bars, ttft_values):
-            ax.text(bar.get_width() + max(ttft_values) * 0.01, bar.get_y() + bar.get_height()/2,
-                   f'{value:.0f}ms', va='center', fontsize=10, fontweight='bold')
-        ax.set_xlim(0, max(ttft_values) * 1.15)
-        
-        ax.set_yticks(y_pos)
-        ax.set_yticklabels([m.upper() for m in models])
-        ax.set_xlabel('Time to First Token (milliseconds)', fontsize=12, fontweight='bold')
-        ax.set_title('Response Latency Comparison\nLower is Better', fontsize=14, fontweight='bold')
-        ax.invert_yaxis()
-        ax.grid(axis='x', alpha=0.3)
-        
-        plt.tight_layout()
-        plt.savefig(self.output_dir / 'ttft_comparison.png', dpi=150, bbox_inches='tight')
-        plt.close(fig)
-        print(f" Saved: {self.output_dir / 'ttft_comparison.png'}")
-    
-    def generate_all_charts(self):
-        """Generate all visualization charts"""
-        print("\n" + "="*60)
-        print("GENERATING PERFORMANCE VISUALIZATIONS")
-        print("="*60)
-        
-        # Load data
-        data = self.load_latest_phase3_results()
-        
-        # Generate all charts
-        self.create_performance_comparison_chart(data)
-        self.create_category_breakdown_chart(data)
-        self.create_ttft_comparison_chart(data)
-        
-        print(f"\n All visualizations saved to: {self.output_dir}")
-        print("\n Charts generated:")
-        for chart in self.output_dir.glob("*.png"):
-            print(f"   - {chart.name}")
+plt.rcParams.update({
+    "font.size": 10, "axes.edgecolor": GRID, "axes.labelcolor": MUTED, "xtick.color": MUTED,
+    "ytick.color": MUTED, "axes.spines.top": False, "axes.spines.right": False,
+    "axes.titleweight": "bold", "axes.titlesize": 12, "axes.titlecolor": TEXT,
+})
+
+
+def load_latest():
+    files = sorted(RESULTS_DIR.glob("eval_*.json"), key=lambda p: p.name)  # names end in date and time
+    if not files:
+        sys.exit("No results yet. Run: python app/benchmarks/evaluate.py")
+    print(f"Using {files[-1].name}")
+    return json.loads(files[-1].read_text(encoding="utf-8"))
+
+
+def grouped_bars(ax, groups, series, values):
+    """values[s][g] in percent; None draws nothing and says n/a."""
+    x = np.arange(len(groups))
+    width = 0.8 / len(series)
+    for i, name in enumerate(series):
+        offsets = x + (i - (len(series) - 1) / 2) * width
+        for xo, v in zip(offsets, values[i]):
+            if v is None:
+                ax.text(xo, 2, "n/a", ha="center", va="bottom", fontsize=8, color=MUTED)
+                continue
+            ax.bar(xo, v, width * 0.92, color=COLORS[i], label=name if xo == offsets[0] else None)
+            ax.text(xo, v + 1.5, f"{v:.0f}", ha="center", va="bottom", fontsize=8, color=TEXT)
+    ax.set_xticks(x)
+    ax.set_xticklabels(groups)
+    ax.set_ylim(0, 112)
+    ax.set_yticks(range(0, 101, 25))
+    ax.set_ylabel("correct (%)")
+    ax.yaxis.grid(True, color=GRID)
+    ax.set_axisbelow(True)
+    handles = [plt.Rectangle((0, 0), 1, 1, color=COLORS[i]) for i in range(len(series))]
+    ax.legend(handles, series, loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=len(series), frameon=False)
+
+
+def save(fig, name):
+    CHARTS_DIR.mkdir(exist_ok=True)
+    path = CHARTS_DIR / name
+    fig.savefig(path, dpi=150, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    print(f"Saved {path}")
+
+
+def main():
+    data = load_latest()
+    variants = data["variants"]
+    labels = [v["label"] for v in variants]
+    s = [v["summary"] for v in variants]
+
+    # 1. accuracy by task
+    groups = ["Factual", "Reasoning", "Tool use", "Structured output\n(schema enforced)"]
+    values = [[x["factual_accuracy"], x["reasoning_accuracy"], x["tool_success"],
+               x["structured"].get("schema enforced", {}).get("correct")] for x in s]
+    fig, ax = plt.subplots(figsize=(10, 4.8))
+    grouped_bars(ax, groups, labels, values)
+    ax.set_title("Answer quality by task", loc="left")
+    save(fig, "quality_by_task.png")
+
+    # 2. tool use step by step
+    groups = ["Right tool\n(or none)", "Right arguments", "Right final answer"]
+    values = [[x["right_tool"], x["right_arguments"], x["right_final_answer"]] for x in s]
+    fig, ax = plt.subplots(figsize=(10, 4.8))
+    grouped_bars(ax, groups, labels, values)
+    ax.set_title(f"Tool use ({data['questions']['tools']} tasks)", loc="left")
+    save(fig, "tool_use.png")
+
+    # 3. quality against speed: one dot per setup, named next to it
+    fig, ax = plt.subplots(figsize=(8, 5))
+    placed = []  # (seconds, score) of labels already drawn, to move close ones apart
+    longest = max((x["speed"]["median_seconds_per_answer"] for x in s if "speed" in x), default=1) or 1
+    for i, (label, x) in enumerate(zip(labels, s)):
+        if "speed" not in x:
+            continue
+        parts = [x["factual_accuracy"], x["reasoning_accuracy"], x["tool_success"],
+                 x["structured"].get("schema enforced", {}).get("correct")]
+        parts = [p for p in parts if p is not None]
+        score = sum(parts) / len(parts)
+        seconds = x["speed"]["median_seconds_per_answer"]
+        ax.scatter(seconds, score, s=90, color=COLORS[i], edgecolor="white", linewidth=2, zorder=3)
+        close = sum(1 for px, py in placed if abs(px - seconds) < 0.15 * longest and abs(py - score) < 8)
+        placed.append((seconds, score))
+        ax.annotate(f"{label}\n{score:.0f}%, {seconds:.1f} s", (seconds, score), xytext=(8, -4 - 26 * close),
+                    textcoords="offset points", fontsize=9, color=TEXT, va="top" if close else "center",
+                    arrowprops={"arrowstyle": "-", "color": MUTED, "lw": 0.6} if close else None)
+    ax.set_xlabel("median seconds per answer (lower is faster)")
+    ax.set_ylabel("average accuracy over the 4 tasks (%)")
+    ax.set_ylim(0, 105)
+    ax.set_xlim(0, longest * 1.35)  # room for the labels on the right
+    ax.grid(True, color=GRID)
+    ax.set_axisbelow(True)
+    ax.set_title("Quality against speed", loc="left")
+    save(fig, "quality_vs_speed.png")
+
 
 if __name__ == "__main__":
-    visualizer = BenchmarkVisualizer()
-    visualizer.generate_all_charts()
+    main()

@@ -92,6 +92,29 @@ def load_model(model):
     return round(time.perf_counter() - start, 2)
 
 
+def loaded_models():
+    """Names of the models Ollama has in memory right now."""
+    try:
+        response = requests.get(f"{OLLAMA_URL}/api/ps", timeout=10)
+        response.raise_for_status()
+    except requests.RequestException:
+        return []
+    return [m.get("name") or m.get("model") for m in response.json().get("models", [])]
+
+
+def unload_model(model):
+    """Free the memory a model uses (so the next model gets the whole GPU)."""
+    _post("/api/generate", {"model": model, "keep_alive": 0, "stream": False})
+
+
+def version():
+    """Ollama's version, e.g. "0.40.21"."""
+    try:
+        return requests.get(f"{OLLAMA_URL}/api/version", timeout=10).json().get("version")
+    except (requests.RequestException, ValueError):
+        return None
+
+
 def generate(model, prompt, options=None):
     """Return the whole answer to a prompt as one string."""
     payload = {"model": model, "prompt": prompt, "stream": False, "options": options or {}}
@@ -112,16 +135,18 @@ class Stream:
     before answering, think=True or False turns that on or off; leave it None
     for models that can't, because only thinking models accept it.
     tools=[...] offers tools to the model (chat only); see app/agent.py.
+    format={JSON schema} makes the model answer with JSON that fits the schema.
     Use .events() instead of iterating to also get the thinking text and tool calls.
     """
 
-    def __init__(self, model, prompt=None, options=None, messages=None, think=None, tools=None):
+    def __init__(self, model, prompt=None, options=None, messages=None, think=None, tools=None, format=None):
         self.model = model
         self.prompt = prompt
         self.messages = messages
         self.options = options or {}
         self.think = think
         self.tools = tools
+        self.format = format
         self.stats = None
 
     def __iter__(self):
@@ -143,6 +168,8 @@ class Stream:
             payload["think"] = self.think
         if self.tools:
             payload["tools"] = self.tools
+        if self.format is not None:
+            payload["format"] = self.format
         start = time.perf_counter()
         first_token = None
         final = {}

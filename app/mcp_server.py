@@ -81,8 +81,11 @@ def calculate(expression: str) -> int | float:
         raise ToolError(f"Cannot calculate that: {e}") from None
     if isinstance(result, complex):
         raise ToolError("The result is not a real number.")
-    # avoid answers like 0.30000000000000004
-    return round(result, 10) if isinstance(result, float) else result
+    if isinstance(result, float):
+        result = round(result, 10)       # avoid answers like 0.30000000000000004
+        if result.is_integer() and abs(result) < 1e15:
+            result = int(result)         # 2450 * 0.18 -> 441, not 441.0
+    return result
 
 
 # ---------- time ----------

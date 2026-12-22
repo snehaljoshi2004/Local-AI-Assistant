@@ -1,163 +1,477 @@
 {
-  "metadata": {
-    "total_prompts": 30,
-    "categories": [
-      "factual",
-      "reasoning",
-      "coding",
-      "creative"
-    ]
-  },
-  "prompts": [
+  "about": "Test set for app/benchmarks/evaluate.py. Every question has an answer that can be checked automatically. The expected answers were computed in code before writing this file.",
+  "knowledge": [
     {
-      "id": "fact_1",
+      "id": "k01",
       "category": "factual",
-      "prompt": "What is the capital of Japan?"
+      "question": "What is the capital of Australia?",
+      "answer": {
+        "type": "words",
+        "values": [
+          "Canberra"
+        ]
+      }
     },
     {
-      "id": "fact_2",
+      "id": "k02",
       "category": "factual",
-      "prompt": "Who painted the Mona Lisa?"
+      "question": "What is the chemical symbol for sodium?",
+      "answer": {
+        "type": "words",
+        "values": [
+          "Na"
+        ]
+      }
     },
     {
-      "id": "fact_3",
+      "id": "k03",
       "category": "factual",
-      "prompt": "What is the chemical symbol for gold?"
+      "question": "How many bones are in the adult human body?",
+      "answer": {
+        "type": "number",
+        "value": 206,
+        "tolerance": 0
+      }
     },
     {
-      "id": "fact_4",
+      "id": "k04",
       "category": "factual",
-      "prompt": "When did World War II end?"
+      "question": "What is the largest planet in the Solar System?",
+      "answer": {
+        "type": "words",
+        "values": [
+          "Jupiter"
+        ]
+      }
     },
     {
-      "id": "fact_5",
+      "id": "k05",
       "category": "factual",
-      "prompt": "What is the largest ocean on Earth?"
+      "question": "Who wrote the novel Pride and Prejudice? Give the surname.",
+      "answer": {
+        "type": "words",
+        "values": [
+          "Austen"
+        ]
+      }
     },
     {
-      "id": "fact_6",
+      "id": "k06",
       "category": "factual",
-      "prompt": "Who wrote '1984'?"
+      "question": "What is the boiling point of water at sea level in degrees Fahrenheit?",
+      "answer": {
+        "type": "number",
+        "value": 212,
+        "tolerance": 0
+      }
     },
     {
-      "id": "fact_7",
+      "id": "k07",
       "category": "factual",
-      "prompt": "What is the square root of 144?"
+      "question": "In which year did the Berlin Wall fall?",
+      "answer": {
+        "type": "number",
+        "value": 1989,
+        "tolerance": 0
+      }
     },
     {
-      "id": "fact_8",
+      "id": "k08",
       "category": "factual",
-      "prompt": "What is the main ingredient in guacamole?"
+      "question": "How many sides does a hexagon have?",
+      "answer": {
+        "type": "number",
+        "value": 6,
+        "tolerance": 0
+      }
     },
     {
-      "id": "fact_9",
+      "id": "k09",
       "category": "factual",
-      "prompt": "Who was the first person to walk on the moon?"
+      "question": "What is the smallest prime number greater than 50?",
+      "answer": {
+        "type": "number",
+        "value": 53,
+        "tolerance": 0
+      }
     },
     {
-      "id": "fact_10",
+      "id": "k10",
       "category": "factual",
-      "prompt": "What does CPU stand for?"
+      "question": "Which gas do plants absorb from the air for photosynthesis? Give its common name.",
+      "answer": {
+        "type": "words",
+        "values": [
+          "carbon dioxide",
+          "CO2"
+        ]
+      }
     },
     {
-      "id": "reason_1",
+      "id": "r01",
       "category": "reasoning",
-      "prompt": "If a store has 120 apples and sells 45, how many are left?"
+      "question": "A train leaves at 9:40 and arrives at 13:15 on the same day. How many minutes does the trip take?",
+      "answer": {
+        "type": "number",
+        "value": 215,
+        "tolerance": 0
+      }
     },
     {
-      "id": "reason_2",
+      "id": "r02",
       "category": "reasoning",
-      "prompt": "A rectangle has length 10cm and width 5cm. What is its area?"
+      "question": "If 3 pencils cost 45 rupees, how much do 7 pencils cost in rupees?",
+      "answer": {
+        "type": "number",
+        "value": 105,
+        "tolerance": 0
+      }
     },
     {
-      "id": "reason_3",
+      "id": "r03",
       "category": "reasoning",
-      "prompt": "What comes next in the sequence: 2, 4, 8, 16, ?"
+      "question": "What number comes next: 3, 6, 12, 24, ?",
+      "answer": {
+        "type": "number",
+        "value": 48,
+        "tolerance": 0
+      }
     },
     {
-      "id": "reason_4",
+      "id": "r04",
       "category": "reasoning",
-      "prompt": "If it takes 3 hours to drive 180 miles, what is the average speed?"
+      "question": "A shirt costs 800 rupees after a 20% discount. What was its original price in rupees?",
+      "answer": {
+        "type": "number",
+        "value": 1000,
+        "tolerance": 0
+      }
     },
     {
-      "id": "reason_5",
+      "id": "r05",
       "category": "reasoning",
-      "prompt": "Which is heavier: 1kg of feathers or 1kg of steel?"
+      "question": "Sam is taller than Alex. Alex is taller than Priya. Who is the shortest?",
+      "answer": {
+        "type": "words",
+        "values": [
+          "Priya"
+        ]
+      }
     },
     {
-      "id": "reason_6",
+      "id": "r06",
       "category": "reasoning",
-      "prompt": "If you have 3 apples and give away 2, then buy 5 more, how many do you have?"
+      "question": "How many minutes are there in 2.5 hours?",
+      "answer": {
+        "type": "number",
+        "value": 150,
+        "tolerance": 0
+      }
     },
     {
-      "id": "reason_7",
+      "id": "r07",
       "category": "reasoning",
-      "prompt": "What day comes three days after Tuesday?"
+      "question": "If today is Wednesday, what day of the week will it be 10 days from now?",
+      "answer": {
+        "type": "words",
+        "values": [
+          "Saturday"
+        ]
+      }
     },
     {
-      "id": "reason_8",
+      "id": "r08",
       "category": "reasoning",
-      "prompt": "If all cats are mammals and some mammals are dogs, are all cats dogs?"
+      "question": "A rectangle has a perimeter of 30 cm and a length of 9 cm. What is its width in cm?",
+      "answer": {
+        "type": "number",
+        "value": 6,
+        "tolerance": 0
+      }
     },
     {
-      "id": "code_1",
-      "category": "coding",
-      "prompt": "Write a Python function to reverse a string."
+      "id": "r09",
+      "category": "reasoning",
+      "question": "A bat and a ball cost 1.10 dollars in total. The bat costs 1.00 dollar more than the ball. How much does the ball cost, in dollars?",
+      "answer": {
+        "type": "number",
+        "value": 0.05,
+        "tolerance": 0.001
+      }
     },
     {
-      "id": "code_2",
-      "category": "coding",
-      "prompt": "Write a Python function to find the factorial of a number."
+      "id": "r10",
+      "category": "reasoning",
+      "question": "How many times does the letter r appear in the word strawberry?",
+      "answer": {
+        "type": "number",
+        "value": 3,
+        "tolerance": 0
+      }
     },
     {
-      "id": "code_3",
-      "category": "coding",
-      "prompt": "Write a list comprehension to get even numbers from 1 to 20."
+      "id": "r11",
+      "category": "reasoning",
+      "question": "A farmer has 17 sheep. All but 9 run away. How many sheep are left?",
+      "answer": {
+        "type": "number",
+        "value": 9,
+        "tolerance": 0
+      }
     },
     {
-      "id": "code_4",
-      "category": "coding",
-      "prompt": "Write a Python class for a simple Bank Account with deposit and withdraw methods."
+      "id": "r12",
+      "category": "reasoning",
+      "question": "What is 15% of 80?",
+      "answer": {
+        "type": "number",
+        "value": 12,
+        "tolerance": 0
+      }
+    }
+  ],
+  "tools": [
+    {
+      "id": "t01",
+      "category": "calculate",
+      "question": "What is 17.5% of 3,280?",
+      "tool": "calculate",
+      "answer": {
+        "type": "number",
+        "value": 574,
+        "tolerance": 0.01
+      }
     },
     {
-      "id": "code_5",
-      "category": "coding",
-      "prompt": "Write a function to check if a string is a palindrome."
+      "id": "t02",
+      "category": "calculate",
+      "question": "What is 2 to the power of 20?",
+      "tool": "calculate",
+      "answer": {
+        "type": "number",
+        "value": 1048576,
+        "tolerance": 0
+      }
     },
     {
-      "id": "code_6",
-      "category": "coding",
-      "prompt": "Write a Python one-liner to generate first 10 Fibonacci numbers."
+      "id": "t03",
+      "category": "calculate",
+      "question": "Calculate (1234 * 5678) - 9876.",
+      "tool": "calculate",
+      "answer": {
+        "type": "number",
+        "value": 6996776,
+        "tolerance": 0
+      }
     },
     {
-      "id": "creative_1",
-      "category": "creative",
-      "prompt": "Write a short poem about a cat."
+      "id": "t04",
+      "category": "calculate",
+      "question": "What is the square root of 7921?",
+      "tool": "calculate",
+      "answer": {
+        "type": "number",
+        "value": 89,
+        "tolerance": 0
+      }
     },
     {
-      "id": "creative_2",
-      "category": "creative",
-      "prompt": "Tell a one-sentence horror story."
+      "id": "t05",
+      "category": "calculate",
+      "question": "If I invest 50,000 rupees at 8% simple interest per year, how much interest do I earn in 3 years?",
+      "tool": "calculate",
+      "answer": {
+        "type": "number",
+        "value": 12000,
+        "tolerance": 0
+      }
     },
     {
-      "id": "creative_3",
-      "category": "creative",
-      "prompt": "Describe a sunset in 3 sentences."
+      "id": "t06",
+      "category": "calculate",
+      "question": "A bill of 2,375 rupees is split equally among 5 people. How much does each person pay?",
+      "tool": "calculate",
+      "answer": {
+        "type": "number",
+        "value": 475,
+        "tolerance": 0
+      }
     },
     {
-      "id": "creative_4",
-      "category": "creative",
-      "prompt": "Invent a new holiday and explain how it's celebrated."
+      "id": "t07",
+      "category": "time",
+      "question": "What time is it in London right now?",
+      "tool": "get_current_time",
+      "timezone": "Europe/London",
+      "answer": {
+        "type": "tool_time"
+      }
     },
     {
-      "id": "creative_5",
-      "category": "creative",
-      "prompt": "Write a haiku about winter."
+      "id": "t08",
+      "category": "time",
+      "question": "What is today's date in Tokyo?",
+      "tool": "get_current_time",
+      "timezone": "Asia/Tokyo",
+      "answer": {
+        "type": "tool_date"
+      }
     },
     {
-      "id": "creative_6",
-      "category": "creative",
-      "prompt": "Create a slogan for a new AI company."
+      "id": "t09",
+      "category": "time",
+      "question": "What time is it in New York at the moment?",
+      "tool": "get_current_time",
+      "timezone": "America/New_York",
+      "answer": {
+        "type": "tool_time"
+      }
+    },
+    {
+      "id": "t10",
+      "category": "weather",
+      "question": "What's the weather like in Mumbai right now?",
+      "tool": "get_weather",
+      "city": "Mumbai",
+      "answer": {
+        "type": "tool_temperature"
+      }
+    },
+    {
+      "id": "t11",
+      "category": "weather",
+      "question": "How warm is it in Paris at the moment?",
+      "tool": "get_weather",
+      "city": "Paris",
+      "answer": {
+        "type": "tool_temperature"
+      }
+    },
+    {
+      "id": "t12",
+      "category": "weather",
+      "question": "Is it cold in Shimla today?",
+      "tool": "get_weather",
+      "city": "Shimla",
+      "answer": {
+        "type": "tool_temperature"
+      }
+    },
+    {
+      "id": "t13",
+      "category": "no tool",
+      "question": "What is the capital of France?",
+      "tool": null,
+      "answer": {
+        "type": "words",
+        "values": [
+          "Paris"
+        ]
+      }
+    },
+    {
+      "id": "t14",
+      "category": "no tool",
+      "question": "Who painted the Mona Lisa?",
+      "tool": null,
+      "answer": {
+        "type": "words",
+        "values": [
+          "Leonardo",
+          "da Vinci"
+        ]
+      }
+    },
+    {
+      "id": "t15",
+      "category": "no tool",
+      "question": "Write a one-line birthday greeting for a friend.",
+      "tool": null
+    },
+    {
+      "id": "t16",
+      "category": "no tool",
+      "question": "Translate 'thank you' into French.",
+      "tool": null,
+      "answer": {
+        "type": "words",
+        "values": [
+          "merci"
+        ]
+      }
+    }
+  ],
+  "structured": [
+    {
+      "id": "s01",
+      "schema": "person",
+      "text": "Priya Sharma is a 29-year-old data analyst who lives in Pune.",
+      "expected": {
+        "name": "Priya Sharma",
+        "age": 29,
+        "city": "Pune",
+        "job": "data analyst"
+      }
+    },
+    {
+      "id": "s02",
+      "schema": "order",
+      "text": "Order 4521: 3 notebooks at 45 rupees each and 2 pens at 20 rupees each.",
+      "expected": {
+        "order_id": 4521,
+        "items": [
+          {
+            "name": "notebook",
+            "quantity": 3,
+            "unit_price": 45
+          },
+          {
+            "name": "pen",
+            "quantity": 2,
+            "unit_price": 20
+          }
+        ]
+      }
+    },
+    {
+      "id": "s03",
+      "schema": "event",
+      "text": "The quarterly review meeting is on 14 March 2027 at 3:30 PM in Room 204.",
+      "expected": {
+        "title": null,
+        "date": "2027-03-14",
+        "time": "15:30",
+        "location": "Room 204"
+      }
+    },
+    {
+      "id": "s04",
+      "schema": "review",
+      "text": "The battery life is great, but the screen scratches far too easily.",
+      "expected": {
+        "sentiment": "mixed"
+      }
+    },
+    {
+      "id": "s05",
+      "schema": "contact",
+      "text": "You can reach Arjun Mehta at arjun.mehta@example.com or call +91 98765 43210.",
+      "expected": {
+        "name": "Arjun Mehta",
+        "email": "arjun.mehta@example.com",
+        "phone": "+919876543210"
+      }
+    },
+    {
+      "id": "s06",
+      "schema": "person",
+      "text": "Our new hire, Meera Iyer, joins as a 34-year-old product manager based in Bengaluru.",
+      "expected": {
+        "name": "Meera Iyer",
+        "age": 34,
+        "city": "Bengaluru",
+        "job": "product manager"
+      }
     }
   ]
 }
