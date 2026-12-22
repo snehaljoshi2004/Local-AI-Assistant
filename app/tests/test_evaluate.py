@@ -58,6 +58,8 @@ def test_unfinished_working_gets_no_credit():
     ({"type": "tool_date"}, "Today in Tokyo is Tuesday, December 22, 2026.", [clock("2026-12-22T15:09:00+09:00", "15:09")], True),
     ({"type": "tool_days_until", "date": "2027-01-01"}, "22 December 2026; 10 days left.", [clock("2026-12-22T02:00:00-05:00", "02:00")], True),
     ({"type": "tool_days_until", "date": "2027-01-01"}, "There are 392 days left.", [clock("2026-12-22T02:00:00-05:00", "02:00")], False),
+    ({"type": "tool_days_until", "date": "2027-01-01"}, "It is 10:40 AM on 22 December; 9 days left.",  # the hour is not a day count
+     [clock("2026-12-22T10:40:00-05:00", "10:40")], False),
     ({"type": "tool_temperature", "city": "Paris"}, "It is 8°C.", [weather("Paris, France", 8.1)], True),
     ({"type": "tool_temperature", "city": "Paris"}, "It is 8°C.", [], False),        # no tool result, no credit
     ({"type": "tool_temperature_difference", "cities": ["Mumbai", "Shimla"]}, "About 17 degrees warmer.",

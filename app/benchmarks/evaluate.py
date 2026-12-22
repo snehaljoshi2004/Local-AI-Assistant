@@ -33,7 +33,7 @@ DEFAULT_THINKING = ["qwen3.5:4b"]       # also tested with thinking on
 # temperature 0 and a seed: the same answer every run, as far as the model allows.
 # num_ctx: Ollama's default context window (4096 tokens) is too small for thinking,
 # which can use thousands of tokens before the answer, so every model gets 8192.
-OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192}
+OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": ollama.CONTEXT_WINDOW}
 MAX_TOKENS = 1024                        # per answer without thinking
 MAX_TOKENS_THINKING = 6144               # thinking needs room before the answer
 KNOWLEDGE_SUFFIX = "\nKeep it short. End with a final line in the form 'Answer: <your answer>'."
@@ -202,7 +202,8 @@ def check_answer(spec, text, tool_results=()):
         if not result:
             return False
         days = (date.fromisoformat(spec["date"]) - date.fromisoformat(result["iso"][:10])).days
-        return days in numbers_in(text)
+        # ignore clock times, or the hour in "10:40 AM" could pass for "10 days"
+        return days in numbers_in(re.sub(r"\d{1,2}[:.]\d{2}", " ", text))
     if kind == "tool_temperature":
         result = tool_output(tool_results, "get_weather", spec.get("city"))
         return bool(result) and any(abs(n - result["temperature_c"]) <= 1 for n in numbers_in(text))

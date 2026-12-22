@@ -12,7 +12,7 @@ A chat assistant that runs small language models (about 2B–7B parameters) enti
   - 8 structured-output tasks (extracting fields into JSON, including several people in one text and a field that must be null), with and without Ollama's schema enforcement
   - speed (tokens per second, time per answer) and GPU memory, measured during the same runs
 - **Charts** of the evaluation results (`app/benchmarks/visualize_results.py`)
-- **Tests** (`app/tests/`): 225 pytest tests against a fake Ollama server, so they need no Ollama, GPU or internet and run in a few seconds
+- **Tests** (`app/tests/`): 240 pytest tests against a fake Ollama server, so they need no Ollama, GPU or internet and run in a few seconds
 
 ## User Interface
 
@@ -141,7 +141,6 @@ Local-AI-Assistant/
     ├── mcp_server.py                  MCP server: calculator, time, weather
     ├── requirements.txt               packages the app needs
     ├── requirements-dev.txt           plus evaluation, charts and tests
-    ├── images/                        interface screenshot
     ├── benchmarks/
     │   ├── evaluate.py                quality, tool use, structured output and speed
     │   ├── visualize_results.py       charts from the results

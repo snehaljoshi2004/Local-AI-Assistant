@@ -65,9 +65,14 @@ class ToolBox:
                 self.tools = (await client.list_tools()).tools
                 self._ready.set()
                 await self._stop.wait()
-        except Exception as e:
+        except BaseException as e:
             self._error = e
             self._ready.set()
+
+    @property
+    def alive(self):
+        """False once the MCP server has stopped (e.g. its process was killed)."""
+        return self._error is None and not self._main_task.done()
 
     @property
     def names(self):
@@ -122,6 +127,7 @@ def run_agent(model, messages, toolbox, options=None, think=None):
     ("tool_result", {name, result, is_error}) and finally ("done", stats) for the
     last answer. Raises ollama.OllamaError if Ollama fails."""
     history = [{"role": "system", "content": SYSTEM_PROMPT}] + list(messages)
+    options = {"num_ctx": ollama.CONTEXT_WINDOW, **(options or {})}
     tools = toolbox.ollama_tools()
     stream = None
     for _ in range(MAX_TOOL_ROUNDS):

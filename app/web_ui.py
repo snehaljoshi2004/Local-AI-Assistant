@@ -14,10 +14,14 @@ import ollama_client as ollama
 from agent import ToolBox, run_agent
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 1 * 1024 * 1024  # refuse requests over 1 MB
 
 CONTEXT_MESSAGES = 10      # the last 5 exchanges are sent to the model
-MAX_MESSAGE_CHARS = 8000   # longest single message accepted
-MAX_TOKENS_LIMIT = 4096    # highest "Max Tokens" accepted
+MAX_MESSAGE_CHARS = 8000   # longest question a user can send
+MAX_CHAT_CHARS = 100_000   # all messages together (the model's own answers can be long)
+MAX_TOKENS_LIMIT = 4096    # highest "Max tokens" accepted (for the answer)
+THINKING_BUDGET = 4096     # extra tokens allowed for thinking before the answer
+OPTIONS = {"num_ctx": ollama.CONTEXT_WINDOW}  # same for loading and answering, so Ollama never reloads
 BENCHMARK_PROMPT = "What is artificial intelligence? Answer in 2-3 sentences."
 
 # model name -> what it can do, e.g. ["completion", "tools", "thinking"] (asked once per model)
@@ -47,9 +51,10 @@ _toolbox_lock = threading.Lock()
 
 
 def get_toolbox():
+    """The shared MCP server; started again if it has stopped."""
     global _toolbox
     with _toolbox_lock:
-        if _toolbox is None:
+        if _toolbox is None or not _toolbox.alive:
             _toolbox = ToolBox()
         return _toolbox
 
@@ -87,12 +92,15 @@ def read_chat_request(data):
         if (not isinstance(m, dict) or m.get("role") not in ("user", "assistant")
                 or not isinstance(m.get("content"), str)):
             raise BadRequest("Each message needs a role (user or assistant) and text.")
-        if len(m["content"]) > MAX_MESSAGE_CHARS:
+        if m["role"] == "user" and len(m["content"]) > MAX_MESSAGE_CHARS:
             raise BadRequest(f"Messages can be at most {MAX_MESSAGE_CHARS} characters.")
         clean.append({"role": m["role"], "content": m["content"]})
+    if sum(len(m["content"]) for m in clean) > MAX_CHAT_CHARS:
+        raise BadRequest("The conversation is too long. Start a new chat.")
     if clean[-1]["role"] != "user" or not clean[-1]["content"].strip():
         raise BadRequest("The last message must be a question from the user.")
     options = {
+        **OPTIONS,
         "temperature": read_number(data, "temperature", 0.7, 0, 2, float),
         "num_predict": read_number(data, "max_tokens", 300, 1, MAX_TOKENS_LIMIT, int),
     }
@@ -100,6 +108,9 @@ def read_chat_request(data):
     use_tools = data.get("tools", False)
     if not isinstance(think, bool) or not isinstance(use_tools, bool):
         raise BadRequest("think and tools must be true or false.")
+    if think:
+        # Ollama counts thinking tokens too, so "Max tokens" alone would run out while thinking
+        options["num_predict"] += THINKING_BUDGET
     return model, clean, options, think, use_tools
 
 
@@ -136,7 +147,7 @@ def index():
 @app.route('/load', methods=['POST'])
 def load():
     model = read_model(request.get_json(silent=True))
-    seconds = ollama.load_model(model)
+    seconds = ollama.load_model(model, OPTIONS)
     return jsonify({"seconds": seconds, "can_think": can_think(model), "can_use_tools": can_use_tools(model)})
 
 
@@ -180,9 +191,9 @@ def benchmark():
     """Speed of one short answer. The model is loaded first, so loading time
     is reported separately instead of being counted as generation time."""
     model = read_model(request.get_json(silent=True))
-    load_seconds = ollama.load_model(model)
+    load_seconds = ollama.load_model(model, OPTIONS)
     stream = ollama.Stream(model, messages=[{"role": "user", "content": BENCHMARK_PROMPT}],
-                           options={"temperature": 0},
+                           options={**OPTIONS, "temperature": 0},
                            think=False if can_think(model) else None)
     for _ in stream:
         pass
@@ -328,7 +339,7 @@ HTML_TEMPLATE = r"""
             <input type="range" id="temperature" min="0" max="1" step="0.05" value="0.7">
         </div>
 
-        <div>
+        <div title="Longest answer, in tokens. Thinking gets extra room on top.">
             <label class="field-label" for="max-tokens">Max tokens</label>
             <input type="number" id="max-tokens" min="50" max="{{ max_tokens_limit }}" value="300" step="50">
         </div>
@@ -727,7 +738,8 @@ HTML_TEMPLATE = r"""
         sendBtn.addEventListener('click', sendMessage);
         stopBtn.addEventListener('click', stopReply);
         messageInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
+            // not while an input method (e.g. for Hindi) is still composing a word
+            if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
                 e.preventDefault();
                 sendMessage();
             }

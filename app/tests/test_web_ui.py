@@ -56,7 +56,7 @@ def test_chat_streams_text_then_stats(web, fake_ollama):
     assert "".join(e["text"] for e in events if e["type"] == "text") == "class User:\n    pass\n====="
     assert events[-1]["type"] == "done" and events[-1]["stats"]["tokens_per_second"] == 100.0
     sent = fake_ollama.chats()[0]
-    assert sent["options"] == {"temperature": 0.3, "num_predict": 200}
+    assert sent["options"] == {"temperature": 0.3, "num_predict": 200, "num_ctx": 8192}
     assert "think" not in sent and "tools" not in sent
 
 
@@ -76,8 +76,10 @@ def test_server_keeps_no_conversation(web, fake_ollama):
 
 def test_think_only_for_thinking_models(web, fake_ollama):
     fake_ollama.replies.append(reply("Hi", thinking="Hmm"))
-    events = stream_events(web.post("/chat", json={**ASK, "model": "qwen3.5:4b", "think": True}))
+    events = stream_events(web.post("/chat", json={**ASK, "model": "qwen3.5:4b", "think": True, "max_tokens": 300}))
     assert fake_ollama.chats()[0]["think"] is True
+    # thinking gets its own room, so 300 tokens are left for the answer itself
+    assert fake_ollama.chats()[0]["options"]["num_predict"] == 300 + web_ui.THINKING_BUDGET
     assert [e["text"] for e in events if e["type"] == "thinking"] == ["Hmm"]
     # a model that cannot think never gets the option (Ollama would refuse it)
     events = stream_events(web.post("/chat", json={**ASK, "think": True}))
@@ -100,6 +102,44 @@ def test_tools_ignored_for_models_without_them(web, fake_ollama):
 def test_ollama_errors_arrive_as_an_event(web):
     events = stream_events(web.post("/chat", json={**ASK, "model": "missing"}))
     assert events == [{"type": "error", "message": "Ollama error (404): model 'missing' not found"}]
+
+
+def test_long_answers_do_not_block_the_chat(web, fake_ollama):
+    # a 4096-token answer is about 16,000 characters; the next question must still work
+    history = [{"role": "user", "content": "Write a lot"}, {"role": "assistant", "content": "word " * 3000},
+               {"role": "user", "content": "Thanks"}]
+    assert stream_events(web.post("/chat", json={**ASK, "messages": history}))[-1]["type"] == "done"
+
+
+def test_whole_conversation_has_a_limit(web):
+    history = [{"role": "assistant" if i % 2 else "user", "content": "x" * 7000 if i % 2 == 0 else "y" * 20000}
+               for i in range(9)]
+    response = web.post("/chat", json={**ASK, "messages": history})
+    assert response.status_code == 400 and "too long" in response.json["error"]
+
+
+def test_huge_requests_are_refused(web):
+    body = '{"model": "llama3.2:3b", "messages": [' + ",".join(['{"role":"user","content":"a"}'] * 60000) + "]}"
+    assert web.post("/chat", data=body, content_type="application/json").status_code == 413
+
+
+def test_same_context_window_for_loading_and_answering(web, fake_ollama):
+    # a different num_ctx would make Ollama reload the model for every answer
+    web.post("/load", json={"model": "llama3.2:3b"})
+    stream_events(web.post("/chat", json=ASK))
+    web.post("/benchmark", json={"model": "llama3.2:3b"})
+    assert {b["options"]["num_ctx"] for p, b in fake_ollama.requests if p == "/api/chat"} == {8192}
+
+
+def test_tools_start_again_after_the_mcp_server_stops(web, monkeypatch):
+    class Stopped:
+        alive = False
+    monkeypatch.setattr(web_ui, "_toolbox", Stopped())
+    fresh = web_ui.get_toolbox()
+    try:
+        assert fresh.alive and "calculate" in fresh.names
+    finally:
+        fresh.close()
 
 
 def test_load_reports_capabilities(web):

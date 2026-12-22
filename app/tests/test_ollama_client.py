@@ -50,6 +50,18 @@ def test_error_in_the_middle_of_a_stream(fake_ollama):
         list(ollama.Stream("llama3.2:3b", messages=[{"role": "user", "content": "Hi"}]))
 
 
+def test_connection_lost_during_the_answer(fake_ollama):
+    fake_ollama.replies.append(b'{"message": {"content": "Hel"}}\n')
+    with pytest.raises(ollama.OllamaError, match="connection to Ollama was lost"):
+        list(ollama.Stream("llama3.2:3b", messages=[{"role": "user", "content": "Hi"}]))
+
+
+def test_garbled_reply(fake_ollama):
+    fake_ollama.replies.append([{"message": {"content": "ok"}}, "not json"])
+    with pytest.raises(ollama.OllamaError, match="could not be read"):
+        list(ollama.Stream("llama3.2:3b", messages=[{"role": "user", "content": "Hi"}]))
+
+
 def test_request_contents(fake_ollama):
     list(ollama.Stream("qwen3.5:4b", messages=[{"role": "user", "content": "Hi"}], options={"temperature": 0},
                        think=False, tools=[{"type": "function"}], format={"type": "object"}))

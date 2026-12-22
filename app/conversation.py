@@ -45,7 +45,7 @@ class Conversation:
             self.model_name,
             # the model only needs role and content, not our timestamps
             messages=[{"role": m["role"], "content": m["content"]} for m in self.messages],
-            options={"temperature": self.temperature},
+            options={"temperature": self.temperature, "num_ctx": ollama.CONTEXT_WINDOW},
             think=self.think if self.can_think() else None,
         )
         answer = ""
@@ -95,15 +95,6 @@ class Conversation:
 
         print(f" Conversation saved to: {filepath}")
         return filepath
-
-    def load_conversation(self, filepath: str):
-        """Load conversation from file"""
-        with open(filepath, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-
-        self.model_name = data["model"]
-        self.messages = data["messages"]
-        print(f" Loaded conversation with {len(self.messages)} messages")
 
 
 def choose_model(installed, current):

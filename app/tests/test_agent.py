@@ -23,6 +23,15 @@ def test_calls_over_mcp(toolbox):
     assert toolbox.call("calculate", {})[1]               # missing argument
 
 
+def test_huge_results_do_not_hang_the_connection(toolbox):
+    # used to block for 60 s: the client could not read a 5,000-digit number
+    import time
+    start = time.perf_counter()
+    text, failed = toolbox.call("calculate", {"expression": "factorial(1000) * factorial(1000)"})
+    assert failed and "too large" in text and time.perf_counter() - start < 5
+    assert toolbox.alive and toolbox.call("calculate", {"expression": "1 + 1"}) == ("2", False)
+
+
 def test_answer_without_tools(fake_ollama, toolbox):
     fake_ollama.replies.append(reply("Paris."))
     events = list(run_agent("llama3.2:3b", QUESTION, toolbox))
@@ -30,6 +39,7 @@ def test_answer_without_tools(fake_ollama, toolbox):
     assert events[-1][0] == "done"
     sent = fake_ollama.chats()[0]
     assert sent["messages"][0]["role"] == "system"          # the system prompt comes first
+    assert sent["options"]["num_ctx"] == 8192
     assert [t["function"]["name"] for t in sent["tools"]] == toolbox.names
 
 

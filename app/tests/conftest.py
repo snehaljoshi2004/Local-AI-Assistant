@@ -96,6 +96,14 @@ def make_handler(fake):
             if self.path == "/api/generate":
                 return self.send(200, [{"response": "Hi", "done": True, "eval_count": 2, "eval_duration": 10**8}])
             events = fake.replies.pop(0) if fake.replies else reply("Hello there")
+            if isinstance(events, bytes):  # raw bytes, then the connection is cut (a crash mid-answer)
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(events) + 1000))
+                self.end_headers()
+                self.wfile.write(events)
+                self.wfile.flush()
+                self.close_connection = True
+                return
             if isinstance(events, tuple):  # (status, error message)
                 return self.send(events[0], [{"error": events[1]}])
             if body.get("stream") is False:

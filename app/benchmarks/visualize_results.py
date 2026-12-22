@@ -70,6 +70,9 @@ def save(fig, name):
 def main():
     data = load_latest()
     variants = data["variants"]
+    if len(variants) > len(COLORS):
+        sys.exit(f"The charts have colours for {len(COLORS)} setups; this file has {len(variants)}. "
+                 "Evaluate fewer models at a time.")
     labels = [v["label"] for v in variants]
     s = [v["summary"] for v in variants]
 

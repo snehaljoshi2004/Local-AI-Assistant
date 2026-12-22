@@ -13,6 +13,10 @@ import requests
 # Set OLLAMA_URL to use another address, e.g. http://host.docker.internal:11434
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 
+# Context window (prompt + answer, in tokens) for every request. Ollama's default
+# of 4096 silently drops the start of long chats and is too small for thinking.
+CONTEXT_WINDOW = 8192
+
 # Models to start with, best first, if installed (see pick_default_model)
 PREFERRED_MODELS = ["qwen3.5:4b", "llama3.2:3b"]
 
@@ -176,10 +180,7 @@ class Stream:
         final = {}
         response = _post(path, payload, stream=True)
         with response:
-            for line in response.iter_lines():
-                if not line:
-                    continue
-                data = json.loads(line)
+            for data in _read_lines(response):
                 if "error" in data:
                     raise OllamaError(f"Ollama error: {data['error']}")
                 part = data.get("message", data)  # chat puts the text in "message"
@@ -194,6 +195,22 @@ class Stream:
                 if data.get("done"):
                     final = data
         self.stats = make_stats(final, first_token, time.perf_counter() - start)
+
+
+def _read_lines(response):
+    """The JSON objects Ollama streams, one per line. A lost connection or a garbled
+    line becomes an OllamaError, so callers can report it instead of crashing."""
+    try:
+        for line in response.iter_lines():
+            if line:
+                data = json.loads(line)
+                if not isinstance(data, dict):
+                    raise ValueError("not a JSON object")
+                yield data
+    except requests.RequestException:
+        raise OllamaError("The connection to Ollama was lost during the answer.") from None
+    except ValueError:
+        raise OllamaError("Ollama sent a reply that could not be read.") from None
 
 
 def make_stats(final, first_token_seconds, wall_seconds):

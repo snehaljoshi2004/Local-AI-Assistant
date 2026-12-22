@@ -16,7 +16,7 @@ def test_each_message_is_sent_once(fake_ollama):
     sent = fake_ollama.chats()[-1]
     assert [m["content"] for m in sent["messages"] if m["role"] == "user"] == ["one", "two"]
     assert set(sent["messages"][0]) == {"role", "content"}       # no timestamps sent to the model
-    assert sent["options"] == {"temperature": 0.2}
+    assert sent["options"] == {"temperature": 0.2, "num_ctx": 8192}
 
 
 def test_streamed_pieces_reach_the_screen(fake_ollama):

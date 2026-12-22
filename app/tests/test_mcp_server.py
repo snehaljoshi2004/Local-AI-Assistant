@@ -24,6 +24,8 @@ from mcp_server import calculate, get_current_time, get_weather
     ("round(pi * 2, 2)", 6.28),
     ("5 × 3 ÷ 2", 7.5),
     ("abs(-3) + floor(2.7) + ceil(2.1)", 8),
+    ("2 ** -2000", 0),             # tiny, not "too large"
+    ("10 ** 300", 10 ** 300),
 ])
 def test_calculate(expression, expected):
     assert calculate(expression) == expected
@@ -50,6 +52,9 @@ def test_whole_results_are_ints():
     "sqrt(-1)",
     "(-8) ** (1 / 3)",                           # complex result
     "1" * 201,                                   # too long
+    "1e308 * 10",                                # infinity
+    "factorial(1000) * factorial(1000)",         # 5,000+ digits broke the MCP client's JSON reader
+    "10 ** 301",
 ])
 def test_calculate_refuses(expression):
     with pytest.raises(ToolError):
@@ -106,6 +111,11 @@ def test_weather_unknown_place(monkeypatch):
     monkeypatch.setattr(mcp_server.requests, "get", fake_weather_api)
     with pytest.raises(ToolError, match="No place called"):
         get_weather("Nowhereville")
+
+
+def test_weather_needs_a_city():
+    with pytest.raises(ToolError, match="name of a city"):
+        get_weather("  ")
 
 
 def test_weather_service_down(monkeypatch):

@@ -34,6 +34,7 @@ _FUNCTIONS = {
 }
 _CONSTANTS = {"pi": math.pi, "e": math.e}
 MAX_EXPRESSION_LENGTH = 200
+MAX_RESULT = 1e300   # larger numbers have hundreds of digits and break the JSON sent to the client
 
 
 def _evaluate(node):
@@ -50,7 +51,7 @@ def _evaluate(node):
     if isinstance(node, ast.BinOp) and type(node.op) in _OPERATORS:
         left, right = _evaluate(node.left), _evaluate(node.right)
         # refuse powers whose result would be enormous (e.g. 9**9**9 would hang)
-        if isinstance(node.op, ast.Pow) and abs(right) > 1 and abs(left) > 1 and abs(right) * math.log10(abs(left)) > 300:
+        if isinstance(node.op, ast.Pow) and right > 1 and abs(left) > 1 and right * math.log10(abs(left)) > 300:
             raise ToolError("That power is too large to calculate.")
         return _OPERATORS[type(node.op)](left, right)
     if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
@@ -81,6 +82,8 @@ def calculate(expression: str) -> int | float:
         raise ToolError(f"Cannot calculate that: {e}") from None
     if isinstance(result, complex):
         raise ToolError("The result is not a real number.")
+    if (isinstance(result, float) and not math.isfinite(result)) or abs(result) > MAX_RESULT:
+        raise ToolError("The result is too large to show.")
     if isinstance(result, float):
         result = round(result, 10)       # avoid answers like 0.30000000000000004
         if result.is_integer() and abs(result) < 1e15:
@@ -140,6 +143,8 @@ def _get_json(url, params):
 def get_weather(city: str) -> dict:
     """Get the current weather in a city, e.g. "Ahmedabad" or "Paris, France".
     Uses live data from Open-Meteo. Temperatures are in °C, wind in km/h."""
+    if not city.strip():
+        raise ToolError("Give the name of a city.")
     places = _get_json(GEOCODING_URL, {"name": city, "count": 1, "language": "en", "format": "json"})
     if not places.get("results"):
         raise ToolError(f"No place called '{city}' was found.")
