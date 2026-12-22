@@ -5,7 +5,7 @@ A chat assistant that runs small language models (3B–7B parameters) entirely o
 ## Features
 
 - **Web chat interface** (`app/web_ui.py`): responses stream token by token, the model can be switched without restarting, temperature and maximum length are adjustable, and the last 5 exchanges are sent as context
-- **Benchmark suite**: time to first token, tokens per second and response length for every prompt, with CPU, RAM and GPU memory recorded during each run
+- **Benchmark suite**: time to first token, tokens per second and response length for every prompt, with RAM and CPU use and the model's memory (as reported by Ollama) recorded for each run
 - **Structured output check**: asks the model for JSON, validates it with Pydantic schemas and retries once if it is invalid
 - **Temperature experiment**: runs the same prompts at temperature 0 and 0.7 and compares how much the outputs vary
 - **Function calling demo**: the model chooses between tools (current time, calculator, a sample weather function)
@@ -20,6 +20,8 @@ Chat interface with model selection, temperature control and the conversation ar
 ## Results
 
 Three models, 30 prompts in 4 categories (factual, reasoning, coding, creative), each run twice: 60 runs per model. Measured on an NVIDIA RTX 4050 laptop GPU (6 GB) with Ollama's default 4-bit models.
+
+> **These speeds are too low and will be re-measured.** The scripts that produced them connected to Ollama at `localhost`, which on Windows adds about 2 seconds to every request (2.1 s, against 0.01 s for `127.0.0.1`), and they counted that wait as generation time. This adds about 2 s to the time to first token and lowers tokens per second most for short answers. The only run with per-request timings saved (Llama 3.2, `app/benchmarks/results/phase1_llama3.2_3b_20260329_024227.json`) shows about 61 tokens per second after the first token, against the 20 reported. The code now connects to `127.0.0.1` and takes speeds from Ollama's own counters.
 
 | Model | Avg tokens/s | Median tokens/s | Time to first token | Avg response length |
 |---|---|---|---|---|
@@ -95,13 +97,13 @@ Local-AI-Assistant/
 ├── .gitignore
 └── app/
     ├── web_ui.py                      Flask chat interface with streaming
+    ├── ollama_client.py               shared code for talking to Ollama
     ├── conversation.py                terminal chat with history
     ├── function_calling.py            tool selection demo
     ├── requirements.txt
     ├── images/                        interface screenshot
     └── benchmarks/
         ├── benchmark_phase1.py        single-model benchmark
-        ├── benchmark_simple.py        quick benchmark
         ├── phase2_json_temperature.py JSON validation and temperature experiment
         ├── phase3_model_comparison.py multi-model comparison
         ├── visualize_results.py       charts

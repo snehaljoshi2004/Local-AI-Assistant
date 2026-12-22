@@ -1,93 +1,46 @@
 import time
 import json
-import requests
 from datetime import datetime
 import psutil
-import GPUtil
 import statistics
+import sys
 from pathlib import Path
 
 # Folder of this script, so it works no matter where it is run from
 BASE_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE_DIR.parent))  # to import ollama_client from app/
+import ollama_client as ollama
 
 class EnhancedLLMBenchmark:
     def __init__(self, model_name="llama3.2:3b"):
         self.model_name = model_name
-        self.ollama_url = "http://localhost:11434"
         self.results = []
         
     def get_system_stats(self):
-        """Get comprehensive system stats"""
-        stats = {
+        """RAM and CPU use of the whole laptop"""
+        return {
             "ram_percent": psutil.virtual_memory().percent,
             "cpu_percent": psutil.cpu_percent(interval=0.1)
         }
-        
-        try:
-            gpus = GPUtil.getGPUs()
-            if gpus:
-                stats["gpu"] = {
-                    "memory_used_mb": gpus[0].memoryUsed,
-                    "memory_total_mb": gpus[0].memoryTotal,
-                    "utilization_percent": gpus[0].utilization,
-                    "temperature_c": gpus[0].temperature
-                }
-        except:
-            stats["gpu"] = None
-            
-        return stats
     
     def benchmark_prompt(self, prompt, prompt_id, category, run_number):
         """Benchmark a single prompt"""
         
-        # Get baseline stats
         stats_before = self.get_system_stats()
-        start_time = time.time()
         
-        # Track tokens and timing
-        first_token_time = None
-        tokens = []
-        token_timings = []
+        # Time between pieces of text as they arrive
+        chunk_times = []
         response_text = ""
         
-        # Make streaming request
-        response = requests.post(
-            f"{self.ollama_url}/api/generate",
-            json={
-                "model": self.model_name,
-                "prompt": prompt,
-                "stream": True,
-                "options": {"temperature": 0}  # Deterministic for benchmarking
-            },
-            stream=True
-        )
+        stream = ollama.Stream(self.model_name, prompt, {"temperature": 0})  # Deterministic for benchmarking
+        for text in stream:
+            chunk_times.append(time.perf_counter())
+            response_text += text
         
-        # Process stream
-        for line in response.iter_lines():
-            if line:
-                token_time = time.time()
-                data = json.loads(line)
-                
-                if "response" in data:
-                    if first_token_time is None:
-                        first_token_time = token_time - start_time
-                    
-                    response_text += data["response"]
-                    tokens.append(data["response"])
-                    token_timings.append(token_time - start_time)
-        
-        total_time = time.time() - start_time
         stats_after = self.get_system_stats()
+        memory_mb, gpu_memory_mb = ollama.model_memory_mb(self.model_name)
         
-        # Calculate metrics
-        num_tokens = len(tokens)
-        tokens_per_second = num_tokens / total_time if total_time > 0 else 0
-        
-        # Calculate token timing percentiles
-        if len(token_timings) > 1:
-            inter_token_times = [token_timings[i] - token_timings[i-1] for i in range(1, len(token_timings))]
-        else:
-            inter_token_times = []
+        gaps = [b - a for a, b in zip(chunk_times, chunk_times[1:])]
         
         result = {
             "prompt_id": prompt_id,
@@ -96,18 +49,16 @@ class EnhancedLLMBenchmark:
             "run": run_number,
             "timestamp": datetime.now().isoformat(),
             "metrics": {
-                "total_time_seconds": round(total_time, 3),
-                "time_to_first_token_ms": round(first_token_time * 1000, 2) if first_token_time else None,
-                "tokens_generated": num_tokens,
-                "tokens_per_second": round(tokens_per_second, 2),
-                "avg_token_latency_ms": round(statistics.mean(inter_token_times) * 1000, 2) if inter_token_times else None,
-                "token_latency_std_ms": round(statistics.stdev(inter_token_times) * 1000, 2) if len(inter_token_times) > 1 else None,
+                **stream.stats,
+                "avg_chunk_gap_ms": round(statistics.mean(gaps) * 1000, 2) if gaps else None,
+                "chunk_gap_std_ms": round(statistics.stdev(gaps) * 1000, 2) if len(gaps) > 1 else None,
+                "model_memory_mb": memory_mb,
+                "model_gpu_memory_mb": gpu_memory_mb,
                 "ram_usage_before_percent": stats_before["ram_percent"],
                 "ram_usage_after_percent": stats_after["ram_percent"],
                 "cpu_usage_before_percent": stats_before["cpu_percent"],
                 "cpu_usage_after_percent": stats_after["cpu_percent"],
             },
-            "gpu_metrics": stats_after.get("gpu"),
             "response": response_text
         }
         
@@ -129,6 +80,9 @@ class EnhancedLLMBenchmark:
         print(f"Total runs: {len(prompts) * runs_per_prompt}")
         print(f"{'='*70}\n")
         
+        # Load the model first, so loading time is not counted in the first run
+        ollama.generate(self.model_name, "Hi", {"num_predict": 1})
+        
         all_results = []
         
         for idx, prompt_data in enumerate(prompts, 1):
@@ -146,7 +100,7 @@ class EnhancedLLMBenchmark:
                 tps = result["metrics"]["tokens_per_second"]
                 ttft = result["metrics"]["time_to_first_token_ms"]
                 tokens = result["metrics"]["tokens_generated"]
-                print(f"  Run {run+1}: {tps:.1f} tok/s, TTFT={ttft:.0f}ms, {tokens} tokens")
+                print(f"  Run {run+1}: {tps} tok/s, TTFT={ttft}ms, {tokens} tokens")
             
             print()
         
@@ -186,7 +140,7 @@ class EnhancedLLMBenchmark:
         """Generate summary statistics"""
         
         # Overall stats
-        tps_values = [r["metrics"]["tokens_per_second"] for r in results]
+        tps_values = [r["metrics"]["tokens_per_second"] for r in results if r["metrics"]["tokens_per_second"]]
         ttft_values = [r["metrics"]["time_to_first_token_ms"] for r in results if r["metrics"]["time_to_first_token_ms"]]
         token_counts = [r["metrics"]["tokens_generated"] for r in results]
         
@@ -196,7 +150,8 @@ class EnhancedLLMBenchmark:
             cat = r["category"]
             if cat not in categories:
                 categories[cat] = {"tps": [], "ttft": [], "tokens": []}
-            categories[cat]["tps"].append(r["metrics"]["tokens_per_second"])
+            if r["metrics"]["tokens_per_second"]:
+                categories[cat]["tps"].append(r["metrics"]["tokens_per_second"])
             categories[cat]["ttft"].append(r["metrics"]["time_to_first_token_ms"])
             categories[cat]["tokens"].append(r["metrics"]["tokens_generated"])
         

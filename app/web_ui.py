@@ -1,25 +1,19 @@
 from flask import Flask, render_template_string, request, jsonify, Response
-import requests
 import json
-from datetime import datetime
-import time
+import ollama_client as ollama
 
 app = Flask(__name__)
 
 class LLMWebUI:
     def __init__(self):
-        self.ollama_url = "http://localhost:11434"
         self.current_model = "phi3:mini"  # phi3 is more stable
         self.conversation_history = []
         
     def get_available_models(self):
         """Get list of installed models from Ollama"""
         try:
-            response = requests.get(f"{self.ollama_url}/api/tags")
-            if response.status_code == 200:
-                models = response.json().get("models", [])
-                return [model["name"] for model in models]
-        except:
+            return ollama.list_models()
+        except ollama.OllamaError:
             pass
         return ["phi3:mini", "llama3.2:3b", "mistral"]
     
@@ -40,47 +34,32 @@ class LLMWebUI:
         prompt += f"User: {message}\nAssistant: "
         
         try:
-            response = requests.post(
-                f"{self.ollama_url}/api/generate",
-                json={
-                    "model": self.current_model,
-                    "prompt": prompt,
-                    "stream": True,
-                    "options": {
-                        "temperature": temperature,
-                        "num_predict": max_tokens,
-                        "repeat_penalty": 1.1,  # Prevents repetition
-                        "repeat_last_n": 64,     # Look back for repeats
-                        "top_k": 40,             # Limit token choices
-                        "top_p": 0.9,            # Nucleus sampling
-                        "stop": ["User:", "\nUser"]  # Stop at new user message
-                    }
-                },
-                stream=True,
-                timeout=120
-            )
+            stream = ollama.Stream(self.current_model, prompt, {
+                "temperature": temperature,
+                "num_predict": max_tokens,
+                "repeat_penalty": 1.1,  # Prevents repetition
+                "repeat_last_n": 64,     # Look back for repeats
+                "top_k": 40,             # Limit token choices
+                "top_p": 0.9,            # Nucleus sampling
+                "stop": ["User:", "\nUser"]  # Stop at new user message
+            })
             
             full_response = ""
             last_response = ""
             repeat_count = 0
             
-            for line in response.iter_lines():
-                if line:
-                    data = json.loads(line)
-                    if "response" in data:
-                        chunk = data["response"]
-                        
-                        # Simple repetition detection
-                        if chunk == last_response:
-                            repeat_count += 1
-                            if repeat_count > 3:  # Stop if repeating same character
-                                break
-                        else:
-                            repeat_count = 0
-                            last_response = chunk
-                        
-                        full_response += chunk
-                        yield full_response
+            for chunk in stream:
+                # Simple repetition detection
+                if chunk == last_response:
+                    repeat_count += 1
+                    if repeat_count > 3:  # Stop if repeating same character
+                        break
+                else:
+                    repeat_count = 0
+                    last_response = chunk
+                
+                full_response += chunk
+                yield full_response
                         
             # Add to history after complete response
             if full_response and not full_response.isspace():
@@ -102,40 +81,16 @@ class LLMWebUI:
         test_prompt = "What is artificial intelligence? Answer in 2-3 sentences."
         
         try:
-            start_time = time.time()
-            first_token_time = None
-            token_count = 0
-            
-            response = requests.post(
-                f"{self.ollama_url}/api/generate",
-                json={
-                    "model": model_name,
-                    "prompt": test_prompt,
-                    "stream": True,
-                    "options": {
-                        "temperature": 0,
-                        "repeat_penalty": 1.1
-                    }
-                },
-                stream=True
-            )
-            
-            for line in response.iter_lines():
-                if line:
-                    if first_token_time is None:
-                        first_token_time = time.time() - start_time
-                    data = json.loads(line)
-                    if "response" in data:
-                        token_count += 1
-            
-            total_time = time.time() - start_time
-            tokens_per_sec = token_count / total_time if total_time > 0 else 0
+            stream = ollama.Stream(model_name, test_prompt, {"temperature": 0, "repeat_penalty": 1.1})
+            for _ in stream:
+                pass
+            stats = stream.stats
             
             return {
-                "tokens_per_second": round(tokens_per_sec, 2),
-                "ttft_ms": round(first_token_time * 1000, 2) if first_token_time else 0,
-                "total_time": round(total_time, 2),
-                "tokens": token_count
+                "tokens_per_second": stats["tokens_per_second"],
+                "ttft_ms": stats["time_to_first_token_ms"],
+                "total_time": stats["total_time_seconds"],
+                "tokens": stats["tokens_generated"]
             }
         except Exception as e:
             return {"error": str(e)}

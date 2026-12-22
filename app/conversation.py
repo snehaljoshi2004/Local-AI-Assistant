@@ -1,5 +1,5 @@
 import json
-import requests
+import ollama_client as ollama
 from datetime import datetime
 from pathlib import Path
 from typing import List, Dict, Optional
@@ -12,7 +12,6 @@ class Conversation:
         self.model_name = model_name
         self.max_history = max_history
         self.messages = []
-        self.ollama_url = "http://localhost:11434"
         
     def add_message(self, role: str, content: str):
         """Add a message to conversation history"""
@@ -53,18 +52,7 @@ Assistant: """
             prompt = user_input
         
         # Get response from model
-        response = requests.post(
-            f"{self.ollama_url}/api/generate",
-            json={
-                "model": self.model_name,
-                "prompt": prompt,
-                "stream": False,
-                "options": {"temperature": temperature}
-            },
-            timeout=60
-        )
-        
-        assistant_response = response.json().get("response", "")
+        assistant_response = ollama.generate(self.model_name, prompt, {"temperature": temperature})
         
         # Add assistant response to history
         self.add_message("assistant", assistant_response)
@@ -155,7 +143,10 @@ def run_conversation_cli():
         
         else:
             print("\n Assistant: ", end="", flush=True)
-            response = conv.send_message(user_input)
+            try:
+                response = conv.send_message(user_input)
+            except ollama.OllamaError as e:
+                response = f"Error: {e}"
             print(response)
 
 if __name__ == "__main__":

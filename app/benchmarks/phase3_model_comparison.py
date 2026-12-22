@@ -1,44 +1,20 @@
 import json
-import time
-import requests
 from datetime import datetime
-from pathlib import Path
 import statistics
 import psutil
-import GPUtil
+import sys
+from pathlib import Path
 
 # Folder of this script, so it works no matter where it is run from
 BASE_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE_DIR.parent))  # to import ollama_client from app/
+import ollama_client as ollama
 
 class ModelComparison:
     def __init__(self, models):
         self.models = models
-        self.ollama_url = "http://localhost:11434"
         self.results = {}
         
-    def get_system_stats(self):
-        """Get current system stats"""
-        stats = {
-            "ram_percent": psutil.virtual_memory().percent,
-            "cpu_percent": psutil.cpu_percent(interval=0.1)
-        }
-        
-        try:
-            gpus = GPUtil.getGPUs()
-            if gpus:
-                stats["gpu"] = {
-                    "memory_used_mb": gpus[0].memoryUsed,
-                    "memory_total_mb": gpus[0].memoryTotal,
-                    "memory_util_percent": gpus[0].memoryUtil * 100,
-                    "utilization_percent": gpus[0].utilization
-                }
-            else:
-                stats["gpu"] = None
-        except:
-            stats["gpu"] = None
-            
-        return stats
-    
     def benchmark_model(self, model_name, prompts, num_runs=2):
         """Benchmark a single model on all prompts"""
         
@@ -46,8 +22,12 @@ class ModelComparison:
         print(f"Benchmarking: {model_name}")
         print(f"{'='*70}")
         
-        # Get baseline system stats
-        baseline_stats = self.get_system_stats()
+        # Load the model first, so loading time is not counted in the first run
+        try:
+            ollama.generate(model_name, "Hi", {"num_predict": 1})
+        except ollama.OllamaError as e:
+            print(f"  Error: {e}")
+        memory_mb, gpu_memory_mb = ollama.model_memory_mb(model_name)
         
         results = []
         
@@ -59,80 +39,38 @@ class ModelComparison:
             print(f"\n[{idx}/{len(prompts)}] {category.upper()}: {prompt_id}")
             
             for run in range(num_runs):
-                start_time = time.time()
-                first_token_time = None
-                token_count = 0
                 response_text = ""
-                
-                # Make streaming request
+                stream = ollama.Stream(model_name, prompt_text, {"temperature": 0})
                 try:
-                    response = requests.post(
-                        f"{self.ollama_url}/api/generate",
-                        json={
-                            "model": model_name,
-                            "prompt": prompt_text,
-                            "stream": True,
-                            "options": {"temperature": 0}
-                        },
-                        stream=True,
-                        timeout=120
-                    )
-                    
-                    # Process stream
-                    for line in response.iter_lines():
-                        if line:
-                            if first_token_time is None:
-                                first_token_time = time.time() - start_time
-                            
-                            data = json.loads(line)
-                            if "response" in data:
-                                response_text += data["response"]
-                                token_count += 1
-                    
-                    total_time = time.time() - start_time
-                    
-                except Exception as e:
+                    for text in stream:
+                        response_text += text
+                    metrics = stream.stats
+                except ollama.OllamaError as e:
                     print(f"  Error: {e}")
-                    total_time = time.time() - start_time
-                    token_count = 0
-                    first_token_time = None
+                    metrics = {"tokens_per_second": None, "time_to_first_token_ms": None, "tokens_generated": 0}
                 
-                # Get system stats after run
-                mem_after = self.get_system_stats()
-                
-                tokens_per_second = token_count / total_time if total_time > 0 else 0
-                
-                # Safely get GPU memory
-                gpu_memory = None
-                if mem_after.get("gpu") and isinstance(mem_after["gpu"], dict):
-                    gpu_memory = mem_after["gpu"].get("memory_used_mb")
+                metrics["ram_usage_percent"] = psutil.virtual_memory().percent
                 
                 result = {
                     "prompt_id": prompt_id,
                     "category": category,
                     "run": run + 1,
-                    "metrics": {
-                        "tokens_per_second": round(tokens_per_second, 2),
-                        "time_to_first_token_ms": round(first_token_time * 1000, 2) if first_token_time else None,
-                        "total_time_seconds": round(total_time, 2),
-                        "tokens_generated": token_count,
-                        "ram_usage_percent": mem_after.get("ram_percent", 0),
-                        "gpu_memory_used_mb": gpu_memory,
-                    },
+                    "metrics": metrics,
                     "response_preview": response_text[:200] if response_text else "No response"
                 }
                 
                 results.append(result)
                 
-                if tokens_per_second > 0:
-                    ttft_ms = first_token_time * 1000 if first_token_time else 0
-                    print(f"  Run {run+1}: {tokens_per_second:.1f} tok/s, TTFT={ttft_ms:.0f}ms, {token_count} tokens")
+                if metrics["tokens_per_second"]:
+                    print(f"  Run {run+1}: {metrics['tokens_per_second']:.1f} tok/s, "
+                          f"TTFT={metrics['time_to_first_token_ms']:.0f}ms, {metrics['tokens_generated']} tokens")
                 else:
                     print(f"  Run {run+1}: Failed or no tokens generated")
             
         return {
             "model": model_name,
-            "baseline_stats": baseline_stats,
+            "model_memory_mb": memory_mb,
+            "model_gpu_memory_mb": gpu_memory_mb,
             "results": results
         }
     
@@ -191,11 +129,12 @@ class ModelComparison:
                         "total_runs": 0
                     },
                     "by_category": {},
-                    "gpu_memory_mb": None
+                    "model_memory_mb": None,
+                    "model_gpu_memory_mb": None
                 }
                 continue
             
-            tps_values = [r["metrics"]["tokens_per_second"] for r in results if r["metrics"]["tokens_per_second"] > 0]
+            tps_values = [r["metrics"]["tokens_per_second"] for r in results if r["metrics"]["tokens_per_second"]]
             ttft_values = [r["metrics"]["time_to_first_token_ms"] for r in results if r["metrics"]["time_to_first_token_ms"]]
             token_counts = [r["metrics"]["tokens_generated"] for r in results]
             
@@ -205,7 +144,7 @@ class ModelComparison:
                 cat = r["category"]
                 if cat not in categories:
                     categories[cat] = {"tps": []}
-                if r["metrics"]["tokens_per_second"] > 0:
+                if r["metrics"]["tokens_per_second"]:
                     categories[cat]["tps"].append(r["metrics"]["tokens_per_second"])
             
             category_stats = {}
@@ -221,12 +160,6 @@ class ModelComparison:
                         "num_runs": 0
                     }
             
-            # Get GPU memory from baseline stats
-            gpu_memory = None
-            if data.get("baseline_stats") and data["baseline_stats"].get("gpu"):
-                if isinstance(data["baseline_stats"]["gpu"], dict):
-                    gpu_memory = data["baseline_stats"]["gpu"].get("memory_used_mb")
-            
             report["models"][model] = {
                 "overall": {
                     "avg_tokens_per_second": round(statistics.mean(tps_values), 2) if tps_values else 0,
@@ -239,7 +172,10 @@ class ModelComparison:
                     "total_runs": len(results)
                 },
                 "by_category": category_stats,
-                "gpu_memory_mb": gpu_memory
+                "model_memory_mb": data["model_memory_mb"],
+                "model_gpu_memory_mb": data["model_gpu_memory_mb"],
+                # every run, so the numbers above can be checked or recalculated later
+                "results": results
             }
         
         # Save report
@@ -260,8 +196,8 @@ class ModelComparison:
             print(f"  Avg TTFT: {stats['overall']['avg_time_to_first_token_ms']:.2f} ms")
             print(f"  Avg Tokens Generated: {stats['overall']['avg_tokens_generated']:.1f}")
             print(f"  Total Runs: {stats['overall']['total_runs']}")
-            if stats['gpu_memory_mb']:
-                print(f"  GPU Memory: {stats['gpu_memory_mb']:.0f} MB")
+            if stats['model_memory_mb']:
+                print(f"  Model memory: {stats['model_memory_mb']} MB ({stats['model_gpu_memory_mb']} MB on the GPU)")
             
             # Show best category
             if stats['by_category']:
@@ -277,10 +213,10 @@ class ModelComparison:
             print(f"   {fastest[1]['overall']['avg_tokens_per_second']:.2f} tokens/second")
             print(f"{'='*70}")
         
-        # Identify model with best quality (most tokens generated on average)
+        # Longest answers (this says nothing about answer quality)
         if valid_models:
             most_tokens = max(valid_models.items(), key=lambda x: x[1]["overall"]["avg_tokens_generated"])
-            print(f"\n MOST DETAILED MODEL: {most_tokens[0].upper()}")
+            print(f"\n LONGEST ANSWERS: {most_tokens[0].upper()}")
             print(f"   {most_tokens[1]['overall']['avg_tokens_generated']:.1f} avg tokens/response")
         
         return report_file

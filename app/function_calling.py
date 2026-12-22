@@ -1,12 +1,11 @@
 import json
-import requests
+import ollama_client as ollama
 from datetime import datetime
 from typing import Dict, Any, List, Callable
 
 class FunctionCallingAssistant:
     def __init__(self, model_name="phi3:mini"):
         self.model_name = model_name
-        self.ollama_url = "http://localhost:11434"
         self.functions = {}
         
     def register_function(self, name: str, func: Callable, description: str, parameters: Dict):
@@ -51,18 +50,7 @@ respond with a JSON in this format:
 
 If no function is needed, just respond with a normal answer."""
         
-        response = requests.post(
-            f"{self.ollama_url}/api/generate",
-            json={
-                "model": self.model_name,
-                "prompt": prompt,
-                "stream": False,
-                "options": {"temperature": 0}
-            },
-            timeout=60
-        )
-        
-        response_text = response.json().get("response", "")
+        response_text = ollama.generate(self.model_name, prompt, {"temperature": 0})
         
         # Try to parse as JSON (function call)
         try:
@@ -85,17 +73,7 @@ Function result: {result}
 
 Now provide a natural response to the user based on this result."""
                     
-                    final_response = requests.post(
-                        f"{self.ollama_url}/api/generate",
-                        json={
-                            "model": self.model_name,
-                            "prompt": final_prompt,
-                            "stream": False
-                        },
-                        timeout=60
-                    )
-                    
-                    return final_response.json().get("response", "")
+                    return ollama.generate(self.model_name, final_prompt)
         except:
             pass
         

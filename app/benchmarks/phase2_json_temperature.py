@@ -1,14 +1,15 @@
 import json
-import time
-import requests
 from datetime import datetime
-from pathlib import Path
 from pydantic import BaseModel, ValidationError, create_model
 from typing import List, Optional, Any, Dict
 import statistics
+import sys
+from pathlib import Path
 
 # Folder of this script, so it works no matter where it is run from
 BASE_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE_DIR.parent))  # to import ollama_client from app/
+import ollama_client as ollama
 
 # Define JSON schemas for validation
 class FactResponse(BaseModel):
@@ -32,7 +33,6 @@ class JSONValidator:
     def __init__(self, model_name="llama3.2:3b", max_retries=1):
         self.model_name = model_name
         self.max_retries = max_retries
-        self.ollama_url = "http://localhost:11434"
         
     def validate_and_retry(self, prompt, expected_schema, temperature=0):
         """Send prompt, validate JSON, retry if needed"""
@@ -47,18 +47,7 @@ IMPORTANT: Return your response as a valid JSON object matching this schema:
 Response must be ONLY valid JSON, no other text."""
             
             # Get response
-            response = requests.post(
-                f"{self.ollama_url}/api/generate",
-                json={
-                    "model": self.model_name,
-                    "prompt": json_prompt,
-                    "stream": False,
-                    "options": {"temperature": temperature}
-                },
-                timeout=60
-            )
-            
-            response_text = response.json().get("response", "")
+            response_text = ollama.generate(self.model_name, json_prompt, {"temperature": temperature})
             
             # Try to extract JSON
             try:
@@ -109,7 +98,6 @@ class TemperatureExperiment:
     
     def __init__(self, model_name="llama3.2:3b"):
         self.model_name = model_name
-        self.ollama_url = "http://localhost:11434"
         
     def run_prompt_multiple_times(self, prompt, temperature, num_runs=5):
         """Run same prompt multiple times at given temperature"""
@@ -117,17 +105,7 @@ class TemperatureExperiment:
         results = []
         
         for run in range(num_runs):
-            response = requests.post(
-                f"{self.ollama_url}/api/generate",
-                json={
-                    "model": self.model_name,
-                    "prompt": prompt,
-                    "stream": False,
-                    "options": {"temperature": temperature}
-                }
-            )
-            
-            output = response.json().get("response", "")
+            output = ollama.generate(self.model_name, prompt, {"temperature": temperature})
             results.append({
                 "run": run + 1,
                 "output": output,
