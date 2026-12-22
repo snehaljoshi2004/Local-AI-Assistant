@@ -105,6 +105,7 @@ def index():
         startup_error=startup_error,
         context_messages=CONTEXT_MESSAGES,
         max_tokens_limit=MAX_TOKENS_LIMIT,
+        ollama_url=ollama.OLLAMA_URL.split('://')[-1],
     )
 
 
@@ -156,354 +157,180 @@ HTML_TEMPLATE = r"""
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Local AI Assistant</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%232f6f5e'/><path d='M9 22V10h3v9.5h6V22z' fill='white'/></svg>">
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
+        /* Colours follow the system's light or dark setting */
+        :root {
+            --bg: #f7f7f5; --panel: #ffffff; --text: #1c1c1a; --muted: #6b6b66;
+            --line: #e4e4df; --accent: #2f6f5e; --on-accent: #ffffff;
+            --user: #ecece7; --code: #f0f0eb; --error: #b3261e;
+            --mono: ui-monospace, Consolas, "Cascadia Mono", monospace;
         }
-        
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #161615; --panel: #1d1d1b; --text: #e8e8e3; --muted: #9a9a93;
+                --line: #2e2e2b; --accent: #6fb39f; --on-accent: #10201b;
+                --user: #262624; --code: #232321; --error: #f2b8b5;
+            }
+        }
+        * { box-sizing: border-box; margin: 0; }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-            min-height: 100vh;
-            padding: 20px;
+            font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+            background: var(--bg); color: var(--text);
+            height: 100vh; display: grid; grid-template-columns: 250px 1fr;
         }
-        
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            background: #0f3460;
-            border-radius: 20px;
-            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
-            overflow: hidden;
+
+        /* ---------- sidebar ---------- */
+        aside {
+            border-right: 1px solid var(--line); background: var(--panel);
+            padding: 18px 16px; display: flex; flex-direction: column; gap: 18px; overflow-y: auto;
         }
-        
-        .header {
-            background: linear-gradient(135deg, #e94560 0%, #533483 100%);
-            color: white;
-            padding: 20px 30px;
+        h1 { font-size: 15px; font-weight: 600; }
+        h1 small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; margin-top: 2px; }
+        .field-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+        .row { display: flex; justify-content: space-between; align-items: baseline; }
+        select, input[type="number"] {
+            width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+            background: var(--bg); color: var(--text); font: inherit; font-size: 14px;
         }
-        
-        .header h1 {
-            font-size: 28px;
-            margin-bottom: 5px;
-        }
-        
-        .header p {
-            opacity: 0.9;
-            font-size: 14px;
-        }
-        
-        .controls {
-            padding: 20px 30px;
-            background: #1a1a2e;
-            border-bottom: 1px solid #16213e;
-            display: flex;
-            gap: 20px;
-            flex-wrap: wrap;
-            align-items: center;
-        }
-        
-        .control-group {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-        
-        .control-group label {
-            font-weight: 600;
-            color: #e0e0e0;
-        }
-        
-        select, input {
-            padding: 8px 12px;
-            border: 1px solid #533483;
-            border-radius: 8px;
-            font-size: 14px;
-            background: #16213e;
-            color: white;
-        }
-        
+        input[type="range"] { width: 100%; accent-color: var(--accent); }
+        .check { display: flex; gap: 8px; align-items: center; font-size: 14px; cursor: pointer; }
+        .check input { accent-color: var(--accent); width: 15px; height: 15px; }
+        .check:has(input:disabled) { color: var(--muted); cursor: default; }
+        .buttons { display: flex; gap: 8px; }
+        .buttons button { flex: 1; }
         button {
-            padding: 8px 16px;
-            background: #e94560;
-            color: white;
-            border: none;
-            border-radius: 8px;
-            cursor: pointer;
-            font-size: 14px;
-            font-weight: 600;
-            transition: all 0.3s;
+            font: inherit; font-size: 14px; padding: 7px 12px; border-radius: 6px; cursor: pointer;
+            border: 1px solid var(--line); background: var(--panel); color: var(--text);
         }
-        
-        button:hover {
-            background: #c73e56;
-            transform: translateY(-2px);
+        button:hover:not(:disabled) { border-color: var(--muted); }
+        button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+        button.primary:hover:not(:disabled) { filter: brightness(1.08); }
+        button:disabled, select:disabled { opacity: 0.5; cursor: default; }
+        .stats {
+            margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px;
+            font: 12px/1.8 var(--mono); color: var(--muted);
         }
-        
-        button.danger {
-            background: #dc2626;
+        .stats dl { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; }
+        .stats dd { color: var(--text); margin: 0; }
+
+        /* ---------- conversation ---------- */
+        main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+        .log { flex: 1; overflow-y: auto; padding: 28px 24px; }
+        .turn { max-width: 760px; margin: 0 auto 22px; }
+        .turn.user { display: flex; justify-content: flex-end; }
+        .turn.user .bubble {
+            background: var(--user); padding: 8px 13px; border-radius: 10px;
+            max-width: 80%; white-space: pre-wrap; overflow-wrap: anywhere;
         }
-        
-        button.danger:hover {
-            background: #b91c1c;
+        .meta { font: 12px var(--mono); color: var(--muted); margin-bottom: 6px; }
+        .answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+        .answer pre {
+            background: var(--code); border: 1px solid var(--line); border-radius: 6px;
+            padding: 10px 12px; overflow-x: auto; white-space: pre; margin: 8px 0;
         }
-        
-        .chat-container {
-            height: 500px;
-            overflow-y: auto;
-            padding: 20px 30px;
-            background: #16213e;
-        }
-        
-        .message {
-            margin-bottom: 20px;
-            display: flex;
-            animation: fadeIn 0.3s ease-in;
-        }
-        
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        
-        .message.user {
-            justify-content: flex-end;
-        }
-        
-        .message-content {
-            max-width: 70%;
-            padding: 12px 18px;
-            border-radius: 18px;
-            line-height: 1.5;
-            white-space: pre-wrap;
-            word-wrap: break-word;
-        }
-        
-        .user .message-content {
-            background: #e94560;
-            color: white;
-            border-bottom-right-radius: 4px;
-        }
-        
-        .assistant .message-content {
-            background: #0f3460;
-            color: #e0e0e0;
-            border: 1px solid #533483;
-            border-bottom-left-radius: 4px;
-        }
-        
-        .input-area {
-            padding: 20px 30px;
-            background: #1a1a2e;
-            border-top: 1px solid #16213e;
-            display: flex;
-            gap: 10px;
-        }
-        
-        #message-input {
-            flex: 1;
-            padding: 12px;
-            border: 1px solid #533483;
-            border-radius: 10px;
-            font-size: 14px;
-            resize: none;
-            font-family: inherit;
-            background: #16213e;
-            color: white;
-        }
-        
-        #message-input::placeholder {
-            color: #888;
-        }
-        
-        #send-btn {
-            padding: 12px 24px;
-            font-size: 16px;
-        }
-        
-        .status {
-            padding: 10px 30px;
-            background: #0f3460;
-            color: #e94560;
-            font-size: 12px;
-            border-top: 1px solid #16213e;
-        }
-        
-        .typing-indicator {
-            display: inline-block;
-            padding: 12px 18px;
-            background: #0f3460;
-            border: 1px solid #533483;
-            border-radius: 18px;
-            border-bottom-left-radius: 4px;
-        }
-        
-        .typing-indicator span {
-            display: inline-block;
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: #e94560;
-            margin: 0 2px;
-            animation: typing 1.4s infinite;
-        }
-        
-        .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
-        .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
-        
-        @keyframes typing {
-            0%, 60%, 100% { transform: translateY(0); }
-            30% { transform: translateY(-10px); }
-        }
-        
-        .info-box {
-            background: #0f3460;
-            padding: 15px;
-            border-radius: 10px;
-            margin-top: 10px;
-            font-size: 12px;
-            color: #aaa;
-            border-left: 3px solid #e94560;
-        }
-        
-        /* code blocks and inline code in answers */
-        .message-content pre {
-            background: #0b1730;
-            padding: 10px 12px;
-            border-radius: 8px;
-            overflow-x: auto;
-            margin: 6px 0;
-            white-space: pre;
-        }
-        
-        .message-content code {
-            font-family: Consolas, 'Courier New', monospace;
-            font-size: 13px;
-        }
-        
-        .message-content :not(pre) > code {
-            background: #0b1730;
-            padding: 1px 5px;
-            border-radius: 4px;
-        }
-        
-        /* the model's thinking, folded away by default */
-        details.thinking {
-            color: #aaa;
-            font-size: 13px;
-            margin-bottom: 8px;
-        }
-        
-        details.thinking summary {
-            cursor: pointer;
-        }
-        
+        .answer code { font: 13px var(--mono); }
+        .answer code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+        .answer pre code { background: none; padding: 0; }
+        .turn.error .answer { color: var(--error); }
+        .note { font-size: 13px; color: var(--muted); margin-top: 6px; }
+        details.thinking { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+        details.thinking summary { cursor: pointer; }
         details.thinking div {
-            border-left: 2px solid #533483;
-            padding-left: 8px;
-            margin-top: 6px;
+            border-left: 2px solid var(--line); padding-left: 10px; margin-top: 4px; white-space: pre-wrap;
         }
-        
-        .message.error .message-content {
-            border-color: #dc2626;
-            color: #fca5a5;
+        .empty { max-width: 760px; margin: 12vh auto 0; text-align: center; color: var(--muted); }
+        .empty strong { display: block; color: var(--text); font-weight: 600; margin-bottom: 4px; }
+        .benchmark { font: 13px/1.8 var(--mono); }
+
+        /* ---------- message box ---------- */
+        .composer { border-top: 1px solid var(--line); padding: 14px 24px; }
+        .box {
+            max-width: 760px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end;
+            border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 8px;
         }
-        
-        .note {
-            color: #aaa;
-            font-size: 12px;
+        .box:focus-within { border-color: var(--muted); }
+        textarea {
+            flex: 1; border: 0; outline: 0; resize: none; background: transparent;
+            color: var(--text); font: inherit; padding: 4px 6px;
         }
-        
-        input[type="checkbox"] {
-            width: 16px;
-            height: 16px;
-            padding: 0;
-        }
-        
-        button:disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
-            transform: none;
-        }
-        
-        #stop-btn {
-            display: none;
-            background: #555;
+        #stop-btn { display: none; }
+        .status { max-width: 760px; margin: 6px auto 0; font-size: 12px; color: var(--muted); }
+
+        /* narrow screens: settings above the conversation */
+        @media (max-width: 760px) {
+            body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+            aside { border-right: 0; border-bottom: 1px solid var(--line); gap: 12px; }
+            .stats { display: none; }
         }
     </style>
 </head>
 <body>
-    <div class="container">
-        <div class="header">
-            <h1>🤖 Local AI Assistant</h1>
-            <p>Fully Offline • Multiple Models • Real-time Streaming</p>
+    <aside>
+        <h1>Local AI Assistant<small>Ollama at {{ ollama_url }}</small></h1>
+
+        <div>
+            <label class="field-label" for="model-select">Model</label>
+            <select id="model-select" {% if not models %}disabled{% endif %}>
+                {% for model in models %}
+                <option value="{{ model }}" {% if model == current_model %}selected{% endif %}>{{ model }}</option>
+                {% endfor %}
+            </select>
         </div>
-        
-        <div class="controls">
-            <div class="control-group">
-                <label>Model:</label>
-                <select id="model-select" {% if not models %}disabled{% endif %}>
-                    {% for model in models %}
-                    <option value="{{ model }}" {% if model == current_model %}selected{% endif %}>{{ model }}</option>
-                    {% endfor %}
-                </select>
+
+        <div>
+            <div class="row">
+                <label class="field-label" for="temperature">Temperature</label>
+                <span class="field-label" id="temp-value">0.70</span>
             </div>
-            
-            <div class="control-group">
-                <label>Temperature:</label>
-                <input type="range" id="temperature" min="0" max="1" step="0.05" value="0.7">
-                <span id="temp-value" style="color:white;">0.70</span>
-            </div>
-            
-            <div class="control-group">
-                <label>Max Tokens:</label>
-                <input type="number" id="max-tokens" min="50" max="{{ max_tokens_limit }}" value="300" step="50">
-            </div>
-            
-            <div class="control-group" title="Only for models that can think before answering">
-                <label for="think">Think first:</label>
-                <input type="checkbox" id="think" disabled>
-            </div>
-            
+            <input type="range" id="temperature" min="0" max="1" step="0.05" value="0.7">
+        </div>
+
+        <div>
+            <label class="field-label" for="max-tokens">Max tokens</label>
+            <input type="number" id="max-tokens" min="50" max="{{ max_tokens_limit }}" value="300" step="50">
+        </div>
+
+        <label class="check" title="Only for models that can think before answering">
+            <input type="checkbox" id="think" disabled> Think before answering
+        </label>
+
+        <div class="buttons">
+            <button id="clear-btn" class="primary">New chat</button>
             <button id="benchmark-btn">Benchmark</button>
-            <button id="clear-btn" class="danger"> Clear</button>
         </div>
-        
-        <div class="chat-container" id="chat-container">
-            <div class="message assistant">
-                <!-- normal white-space: this message is HTML, so its indentation must not show -->
-                <div class="message-content" style="white-space: normal;">
-                    Hello! I'm your local AI assistant.<br><br>
-                    <strong>Note about weather questions:</strong> I run entirely offline, so I don't have access to real-time weather data. I can help with general information, coding, creative writing, reasoning, and more!<br><br>
-                    Try asking me about:
-                    <ul style="margin-top: 8px;">
-                        <li>Science facts (speed of light, gravity, etc.)</li>
-                        <li>Code examples</li>
-                        <li>Creative writing</li>
-                        <li>Problem solving</li>
-                    </ul>
-                </div>
+
+        <div class="stats">
+            Last answer
+            <dl>
+                <dt>speed</dt><dd id="stat-speed">-</dd>
+                <dt>first token</dt><dd id="stat-ttft">-</dd>
+                <dt>tokens</dt><dd id="stat-tokens">-</dd>
+                <dt>model load</dt><dd id="stat-load">-</dd>
+            </dl>
+        </div>
+    </aside>
+
+    <main>
+        <div class="log" id="chat-container"></div>
+
+        <div class="composer">
+            <div class="box">
+                <textarea id="message-input" rows="2" placeholder="Message {{ current_model or 'a model' }}"></textarea>
+                <button id="send-btn" class="primary">Send</button>
+                <button id="stop-btn">Stop</button>
+            </div>
+            <div class="status" id="status">
+                {% if startup_error %}{{ startup_error }}{% else %}Loading {{ current_model }}...{% endif %}
             </div>
         </div>
-        
-        <div class="input-area">
-            <textarea id="message-input" rows="2" placeholder="Type your message here..."></textarea>
-            <button id="send-btn">Send</button>
-            <button id="stop-btn">Stop</button>
-        </div>
-        
-        <div class="status" id="status">
-            {% if startup_error %}{{ startup_error }}{% else %}Loading {{ current_model }}...{% endif %}
-        </div>
-    </div>
-    
+    </main>
+
     <script>
         const MODELS = {{ models|tojson }};
+        const STARTUP_ERROR = {{ startup_error|tojson }};
         const CONTEXT_MESSAGES = {{ context_messages }};
-        
+
         const chatContainer = document.getElementById('chat-container');
         const messageInput = document.getElementById('message-input');
         const sendBtn = document.getElementById('send-btn');
@@ -516,17 +343,17 @@ HTML_TEMPLATE = r"""
         const thinkBox = document.getElementById('think');
         const benchmarkBtn = document.getElementById('benchmark-btn');
         const statusDiv = document.getElementById('status');
-        
+
         // This tab's conversation. It lives only in this page and is sent with
         // every message, so other tabs and other users never see it.
         let history = [];
         let busy = false;          // a reply is streaming or a model is loading
         let controller = null;     // lets the Stop button cancel the reply
-        
+
         temperatureSlider.addEventListener('input', function() {
             tempValue.textContent = parseFloat(this.value).toFixed(2);
         });
-        
+
         function setBusy(value) {
             busy = value;
             const noModel = MODELS.length === 0;
@@ -534,17 +361,25 @@ HTML_TEMPLATE = r"""
             benchmarkBtn.disabled = value || noModel;
             modelSelect.disabled = value || noModel;
         }
-        
+
         function setStatus(text) {
             statusDiv.textContent = text;
         }
-        
+
+        function showStats(stats) {
+            const set = (id, text) => document.getElementById(id).textContent = text;
+            set('stat-speed', stats.tokens_per_second ? `${stats.tokens_per_second} tok/s` : '-');
+            set('stat-ttft', stats.time_to_first_token_ms != null ? `${Math.round(stats.time_to_first_token_ms)} ms` : '-');
+            set('stat-tokens', stats.tokens_generated ?? '-');
+            set('stat-load', stats.model_load_ms != null ? `${(stats.model_load_ms / 1000).toFixed(1)} s` : '-');
+        }
+
         // ---------- showing messages ----------
-        
+
         function escapeHtml(text) {
             return text.replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
         }
-        
+
         // A small, safe Markdown subset: ``` code blocks, `inline code` and **bold**.
         // Everything is escaped first, so the model's text can never become HTML.
         function renderMarkdown(text) {
@@ -563,38 +398,70 @@ HTML_TEMPLATE = r"""
                     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
             }).join('');
         }
-        
-        function addMessage(text, role) {
-            const messageDiv = document.createElement('div');
-            messageDiv.className = `message ${role}`;
-            const contentDiv = document.createElement('div');
-            contentDiv.className = 'message-content';
-            contentDiv.textContent = text;
-            messageDiv.appendChild(contentDiv);
-            chatContainer.appendChild(messageDiv);
-            scrollToBottom();
-            return contentDiv;
+
+        function showEmptyState() {
+            chatContainer.innerHTML = '';
+            const div = document.createElement('div');
+            div.className = 'empty';
+            const title = document.createElement('strong');
+            const text = document.createElement('div');
+            if (MODELS.length === 0) {
+                title.textContent = 'No model available';
+                text.textContent = STARTUP_ERROR || 'Install a model with: ollama pull qwen3.5:4b';
+            } else {
+                title.textContent = 'Start a conversation';
+                text.textContent = 'Answers run on your own computer. Each one shows how fast the model generated it.';
+            }
+            div.append(title, text);
+            chatContainer.appendChild(div);
         }
-        
-        function addTypingIndicator() {
-            const typingDiv = document.createElement('div');
-            typingDiv.className = 'message assistant';
-            typingDiv.innerHTML = `
-                <div class="typing-indicator">
-                    <span></span><span></span><span></span>
-                </div>
-            `;
-            chatContainer.appendChild(typingDiv);
-            scrollToBottom();
-            return typingDiv;
+
+        function clearEmptyState() {
+            const empty = chatContainer.querySelector('.empty');
+            if (empty) empty.remove();
         }
-        
+
+        function addUserTurn(text) {
+            clearEmptyState();
+            const turn = document.createElement('div');
+            turn.className = 'turn user';
+            const bubble = document.createElement('div');
+            bubble.className = 'bubble';
+            bubble.textContent = text;
+            turn.appendChild(bubble);
+            chatContainer.appendChild(turn);
+            scrollToBottom();
+        }
+
+        // An answer: a line with the model and its speed, then the text
+        function addAssistantTurn(metaText) {
+            clearEmptyState();
+            const turn = document.createElement('div');
+            turn.className = 'turn assistant';
+            const meta = document.createElement('div');
+            meta.className = 'meta';
+            meta.textContent = metaText;
+            const answer = document.createElement('div');
+            answer.className = 'answer';
+            turn.append(meta, answer);
+            chatContainer.appendChild(turn);
+            scrollToBottom();
+            return {turn, meta, answer};
+        }
+
+        function addNote(turn, text) {
+            const note = document.createElement('div');
+            note.className = 'note';
+            note.textContent = text;
+            turn.appendChild(note);
+        }
+
         function scrollToBottom() {
             chatContainer.scrollTop = chatContainer.scrollHeight;
         }
-        
+
         // ---------- talking to the server ----------
-        
+
         async function postJson(url, body, signal) {
             const response = await fetch(url, {
                 method: 'POST',
@@ -609,7 +476,7 @@ HTML_TEMPLATE = r"""
             }
             return response;
         }
-        
+
         // Reads the server's stream of "data: {...}" events. A network read can
         // end in the middle of an event, so unfinished text is kept for the next read.
         async function readEvents(response, onEvent) {
@@ -627,34 +494,33 @@ HTML_TEMPLATE = r"""
                 }
             }
         }
-        
+
         async function sendMessage() {
             const message = messageInput.value.trim();
             if (!message || busy || MODELS.length === 0) return;
-            
-            addMessage(message, 'user');
+
+            addUserTurn(message);
             messageInput.value = '';
             history.push({role: 'user', content: message});
-            
+
             setBusy(true);
             sendBtn.style.display = 'none';
             stopBtn.style.display = 'inline-block';
             controller = new AbortController();
-            
+
             const model = modelSelect.value;
-            const typing = addTypingIndicator();
-            let bubble = null, thinkingDiv = null, answerDiv = null;
+            const {turn, meta, answer: answerDiv} = addAssistantTurn(`${model} · waiting for the first token...`);
+            let thinkingDiv = null, thinkingSummary = null, thinkingStarted = null, thinkingSeconds = null;
             let answer = '', thinking = '', stats = null, failed = false, stopped = false;
-            
-            function ensureBubble() {
-                if (bubble) return;
-                typing.remove();
-                bubble = addMessage('', 'assistant');
-                answerDiv = document.createElement('div');
-                bubble.appendChild(answerDiv);
+
+            function finishThinking() {
+                if (thinkingStarted && thinkingSeconds === null) {
+                    thinkingSeconds = ((performance.now() - thinkingStarted) / 1000).toFixed(1);
+                    thinkingSummary.textContent = `Thought for ${thinkingSeconds} s`;
+                }
             }
-            
-            setStatus(`Generating | Model: ${model}`);
+
+            setStatus(`Generating with ${model}...`);
             try {
                 const response = await postJson('/chat', {
                     model: model,
@@ -663,22 +529,25 @@ HTML_TEMPLATE = r"""
                     max_tokens: parseInt(maxTokensInput.value) || 300,
                     think: thinkBox.checked
                 }, controller.signal);
-                
+
                 await readEvents(response, event => {
                     if (event.type === 'thinking') {
-                        ensureBubble();
                         if (!thinkingDiv) {
                             const details = document.createElement('details');
                             details.className = 'thinking';
-                            details.innerHTML = '<summary>Thinking</summary>';
+                            thinkingSummary = document.createElement('summary');
+                            thinkingSummary.textContent = 'Thinking...';
                             thinkingDiv = document.createElement('div');
-                            details.appendChild(thinkingDiv);
-                            bubble.insertBefore(details, answerDiv);
+                            details.append(thinkingSummary, thinkingDiv);
+                            turn.insertBefore(details, answerDiv);
+                            thinkingStarted = performance.now();
+                            meta.textContent = `${model} · thinking...`;
                         }
                         thinking += event.text;
                         thinkingDiv.textContent = thinking;
                     } else if (event.type === 'text') {
-                        ensureBubble();
+                        finishThinking();
+                        if (!answer) meta.textContent = `${model} · writing...`;
                         answer += event.text;
                         answerDiv.innerHTML = renderMarkdown(answer);
                     } else if (event.type === 'done') {
@@ -693,41 +562,35 @@ HTML_TEMPLATE = r"""
                     stopped = true;
                 } else {
                     failed = true;
-                    typing.remove();
-                    if (bubble) bubble.parentElement.remove();
-                    const errorDiv = addMessage('Error: ' + error.message, 'assistant');
-                    errorDiv.parentElement.classList.add('error');
+                    turn.className = 'turn assistant error';
+                    turn.querySelectorAll('details').forEach(d => d.remove());
+                    meta.textContent = model;
+                    answerDiv.textContent = 'Error: ' + error.message;
                     // forget the question, so sending it again doesn't repeat it
                     history.pop();
                 }
             }
-            
+
             if (!failed) {
-                typing.remove();
-                ensureBubble();
+                finishThinking();
+                if (stats && stats.tokens_per_second) {
+                    meta.textContent = `${model} · ${stats.tokens_per_second} tok/s · ${stats.tokens_generated} tokens`;
+                    showStats(stats);
+                } else {
+                    meta.textContent = model;
+                }
                 let note = '';
                 if (stopped) note = 'Stopped.';
                 else if (stats && stats.done_reason === 'length')
-                    note = answer ? 'Stopped at the Max Tokens limit.'
-                                  : 'The model used all of Max Tokens while thinking. Raise Max Tokens or turn off Think first.';
-                else if (!answer) note = '(The model gave an empty answer.)';
-                if (note) {
-                    const noteDiv = document.createElement('div');
-                    noteDiv.className = 'note';
-                    noteDiv.textContent = note;
-                    bubble.appendChild(noteDiv);
-                }
+                    note = answer ? 'Stopped at the max tokens limit.'
+                                  : 'The model used all of the max tokens while thinking. Raise max tokens or turn off thinking.';
+                else if (!answer) note = 'The model gave an empty answer.';
+                if (note) addNote(turn, note);
                 if (answer) history.push({role: 'assistant', content: answer});
                 else history.pop();   // no answer: drop the question so the turns stay paired
-                
-                if (stats && stats.tokens_per_second)
-                    setStatus(`Ready | Model: ${model} | last answer: ${stats.tokens_generated} tokens at ${stats.tokens_per_second} tok/s`);
-                else
-                    setStatus(`Ready | Model: ${model}`);
-            } else {
-                setStatus(`Ready | Model: ${model}`);
             }
-            
+            setStatus(`Ready · ${model}`);
+
             controller = null;
             stopBtn.style.display = 'none';
             sendBtn.style.display = 'inline-block';
@@ -735,36 +598,37 @@ HTML_TEMPLATE = r"""
             scrollToBottom();
             messageInput.focus();
         }
-        
+
         function stopReply() {
             if (controller) controller.abort();
         }
-        
-        function clearChat() {
+
+        function newChat() {
             if (busy) return;
             history = [];
-            chatContainer.innerHTML = '';
-            addMessage('Conversation cleared. How can I help you?', 'assistant');
-            setStatus(`Ready | Model: ${modelSelect.value}`);
+            showEmptyState();
+            setStatus(`Ready · ${modelSelect.value}`);
+            messageInput.focus();
         }
-        
+
         // Loads the chosen model into memory now, so the first message doesn't wait for it
         async function loadModel() {
             const model = modelSelect.value;
             if (!model) return;
+            messageInput.placeholder = `Message ${model}`;
             setBusy(true);
             setStatus(`Loading ${model}...`);
             try {
                 const data = await (await postJson('/load', {model: model})).json();
                 thinkBox.disabled = !data.can_think;
                 if (!data.can_think) thinkBox.checked = false;
-                setStatus(`Ready | Model: ${model} | loaded in ${data.seconds} s`);
+                setStatus(`Ready · ${model} loaded in ${data.seconds} s`);
             } catch (error) {
                 setStatus(`Could not load ${model}: ${error.message}`);
             }
             setBusy(false);
         }
-        
+
         async function runBenchmark() {
             if (busy) return;
             const model = modelSelect.value;
@@ -772,19 +636,22 @@ HTML_TEMPLATE = r"""
             setStatus(`Running benchmark on ${model}...`);
             try {
                 const data = await (await postJson('/benchmark', {model: model})).json();
-                addMessage(`Benchmark results for ${model}:\n` +
-                    `- Tokens/second: ${data.tokens_per_second}\n` +
-                    `- Time to first token: ${data.time_to_first_token_ms} ms\n` +
-                    `- Total time: ${data.total_time_seconds} s\n` +
-                    `- Tokens generated: ${data.tokens_generated}\n` +
-                    `- Model loading before the test: ${data.load_seconds} s (not counted above)`, 'assistant');
-                setStatus(`Ready | Model: ${model} | benchmark: ${data.tokens_per_second} tok/s`);
+                const {answer} = addAssistantTurn(`benchmark · ${model}`);
+                answer.className = 'answer benchmark';
+                answer.textContent =
+                    `speed          ${data.tokens_per_second} tok/s\n` +
+                    `first token    ${Math.round(data.time_to_first_token_ms)} ms\n` +
+                    `tokens         ${data.tokens_generated}\n` +
+                    `total time     ${data.total_time_seconds} s\n` +
+                    `model load     ${data.load_seconds} s (before the test, not counted above)`;
+                showStats({...data, model_load_ms: data.load_seconds * 1000});
+                setStatus(`Ready · ${model}`);
             } catch (error) {
                 setStatus(`Benchmark failed: ${error.message}`);
             }
             setBusy(false);
         }
-        
+
         sendBtn.addEventListener('click', sendMessage);
         stopBtn.addEventListener('click', stopReply);
         messageInput.addEventListener('keydown', (e) => {
@@ -793,10 +660,11 @@ HTML_TEMPLATE = r"""
                 sendMessage();
             }
         });
-        clearBtn.addEventListener('click', clearChat);
+        clearBtn.addEventListener('click', newChat);
         modelSelect.addEventListener('change', loadModel);
         benchmarkBtn.addEventListener('click', runBenchmark);
-        
+
+        showEmptyState();
         if (MODELS.length === 0) setBusy(false);   // disables Send and Benchmark
         else loadModel();
     </script>
