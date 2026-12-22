@@ -111,15 +111,17 @@ class Stream:
     to send a whole conversation (Ollama's chat API). For models that can think
     before answering, think=True or False turns that on or off; leave it None
     for models that can't, because only thinking models accept it.
-    Use .events() instead of iterating to also get the thinking text.
+    tools=[...] offers tools to the model (chat only); see app/agent.py.
+    Use .events() instead of iterating to also get the thinking text and tool calls.
     """
 
-    def __init__(self, model, prompt=None, options=None, messages=None, think=None):
+    def __init__(self, model, prompt=None, options=None, messages=None, think=None, tools=None):
         self.model = model
         self.prompt = prompt
         self.messages = messages
         self.options = options or {}
         self.think = think
+        self.tools = tools
         self.stats = None
 
     def __iter__(self):
@@ -128,7 +130,8 @@ class Stream:
                 yield text
 
     def events(self):
-        """Yield ("thinking", text) and ("text", text) pieces as they arrive."""
+        """Yield ("thinking", text) and ("text", text) pieces as they arrive,
+        and ("tool_calls", [...]) when the model asks to call tools."""
         if self.messages is not None:
             path = "/api/chat"
             payload = {"model": self.model, "messages": self.messages}
@@ -138,6 +141,8 @@ class Stream:
         payload.update({"stream": True, "options": self.options})
         if self.think is not None:
             payload["think"] = self.think
+        if self.tools:
+            payload["tools"] = self.tools
         start = time.perf_counter()
         first_token = None
         final = {}
@@ -156,6 +161,8 @@ class Stream:
                         if first_token is None:
                             first_token = time.perf_counter() - start
                         yield kind, text
+                if part.get("tool_calls"):
+                    yield "tool_calls", part["tool_calls"]
                 if data.get("done"):
                     final = data
         self.stats = make_stats(final, first_token, time.perf_counter() - start)

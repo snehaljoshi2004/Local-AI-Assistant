@@ -6,10 +6,12 @@ so the server stores nothing between requests and users never share a chat.
 
 import json
 import os
+import threading
 
 from flask import Flask, render_template_string, request, jsonify, Response
 
 import ollama_client as ollama
+from agent import ToolBox, run_agent
 
 app = Flask(__name__)
 
@@ -18,17 +20,38 @@ MAX_MESSAGE_CHARS = 8000   # longest single message accepted
 MAX_TOKENS_LIMIT = 4096    # highest "Max Tokens" accepted
 BENCHMARK_PROMPT = "What is artificial intelligence? Answer in 2-3 sentences."
 
-# model name -> True/False: can it think before answering? (asked once per model)
-_can_think = {}
+# model name -> what it can do, e.g. ["completion", "tools", "thinking"] (asked once per model)
+_capabilities = {}
+
+
+def capabilities(model):
+    if model not in _capabilities:
+        try:
+            _capabilities[model] = ollama.model_capabilities(model)
+        except ollama.OllamaError:
+            return []  # not cached: Ollama may be off or the model missing
+    return _capabilities[model]
 
 
 def can_think(model):
-    if model not in _can_think:
-        try:
-            _can_think[model] = "thinking" in ollama.model_capabilities(model)
-        except ollama.OllamaError:
-            return False  # not cached: Ollama may be off or the model missing
-    return _can_think[model]
+    return "thinking" in capabilities(model)
+
+
+def can_use_tools(model):
+    return "tools" in capabilities(model)
+
+
+# One MCP server for the whole web app, started the first time tools are used
+_toolbox = None
+_toolbox_lock = threading.Lock()
+
+
+def get_toolbox():
+    global _toolbox
+    with _toolbox_lock:
+        if _toolbox is None:
+            _toolbox = ToolBox()
+        return _toolbox
 
 
 class BadRequest(ValueError):
@@ -74,9 +97,10 @@ def read_chat_request(data):
         "num_predict": read_number(data, "max_tokens", 300, 1, MAX_TOKENS_LIMIT, int),
     }
     think = data.get("think", False)
-    if not isinstance(think, bool):
-        raise BadRequest("think must be true or false.")
-    return model, clean, options, think
+    use_tools = data.get("tools", False)
+    if not isinstance(think, bool) or not isinstance(use_tools, bool):
+        raise BadRequest("think and tools must be true or false.")
+    return model, clean, options, think, use_tools
 
 
 @app.errorhandler(BadRequest)
@@ -113,24 +137,39 @@ def index():
 def load():
     model = read_model(request.get_json(silent=True))
     seconds = ollama.load_model(model)
-    return jsonify({"seconds": seconds, "can_think": can_think(model)})
+    return jsonify({"seconds": seconds, "can_think": can_think(model), "can_use_tools": can_use_tools(model)})
 
 
 @app.route('/chat', methods=['POST'])
 def chat():
-    model, messages, options, think = read_chat_request(request.get_json(silent=True))
-    stream = ollama.Stream(model, messages=messages, options=options,
-                           think=think if can_think(model) else None)
+    model, messages, options, think, use_tools = read_chat_request(request.get_json(silent=True))
+    think = think if can_think(model) else None
+    use_tools = use_tools and can_use_tools(model)
+
+    def plain_answer():
+        stream = ollama.Stream(model, messages=messages, options=options, think=think)
+        for kind, text in stream.events():
+            yield kind, text
+        yield "done", stream.stats
+
+    def send(event):
+        return "data: " + json.dumps(event) + "\n\n"
 
     def events():
         # If the browser stops reading (Stop button or closed tab), this generator
         # is closed, which closes the connection to Ollama and stops the model.
         try:
-            for kind, text in stream.events():
-                yield "data: " + json.dumps({"type": kind, "text": text}) + "\n\n"
-            yield "data: " + json.dumps({"type": "done", "stats": stream.stats}) + "\n\n"
-        except ollama.OllamaError as e:
-            yield "data: " + json.dumps({"type": "error", "message": str(e)}) + "\n\n"
+            source = (run_agent(model, messages, get_toolbox(), options=options, think=think)
+                      if use_tools else plain_answer())
+            for kind, value in source:
+                if kind in ("thinking", "text"):
+                    yield send({"type": kind, "text": value})
+                elif kind == "done":
+                    yield send({"type": "done", "stats": value})
+                else:  # tool_call / tool_result
+                    yield send({"type": kind, **value})
+        except (ollama.OllamaError, RuntimeError) as e:
+            yield send({"type": "error", "message": str(e)})
 
     return Response(events(), mimetype='text/event-stream',
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -242,6 +281,9 @@ HTML_TEMPLATE = r"""
         .empty { max-width: 760px; margin: 12vh auto 0; text-align: center; color: var(--muted); }
         .empty strong { display: block; color: var(--text); font-weight: 600; margin-bottom: 4px; }
         .benchmark { font: 13px/1.8 var(--mono); }
+        .tool-calls { font: 12px/1.7 var(--mono); color: var(--muted); margin-bottom: 8px; }
+        .tool-calls .result { color: var(--text); }
+        .tool-calls .failed { color: var(--error); }
 
         /* ---------- message box ---------- */
         .composer { border-top: 1px solid var(--line); padding: 14px 24px; }
@@ -295,6 +337,10 @@ HTML_TEMPLATE = r"""
             <input type="checkbox" id="think" disabled> Think before answering
         </label>
 
+        <label class="check" title="Calculator, current time and live weather, from the project's MCP server. Only for models that can call tools.">
+            <input type="checkbox" id="tools" disabled> Use tools
+        </label>
+
         <div class="buttons">
             <button id="clear-btn" class="primary">New chat</button>
             <button id="benchmark-btn">Benchmark</button>
@@ -341,6 +387,7 @@ HTML_TEMPLATE = r"""
         const tempValue = document.getElementById('temp-value');
         const maxTokensInput = document.getElementById('max-tokens');
         const thinkBox = document.getElementById('think');
+        const toolsBox = document.getElementById('tools');
         const benchmarkBtn = document.getElementById('benchmark-btn');
         const statusDiv = document.getElementById('status');
 
@@ -511,6 +558,7 @@ HTML_TEMPLATE = r"""
             const model = modelSelect.value;
             const {turn, meta, answer: answerDiv} = addAssistantTurn(`${model} · waiting for the first token...`);
             let thinkingDiv = null, thinkingSummary = null, thinkingStarted = null, thinkingSeconds = null;
+            let toolsDiv = null, toolCalls = 0;
             let answer = '', thinking = '', stats = null, failed = false, stopped = false;
 
             function finishThinking() {
@@ -527,7 +575,8 @@ HTML_TEMPLATE = r"""
                     messages: history.slice(-CONTEXT_MESSAGES),
                     temperature: parseFloat(temperatureSlider.value),
                     max_tokens: parseInt(maxTokensInput.value) || 300,
-                    think: thinkBox.checked
+                    think: thinkBox.checked,
+                    tools: toolsBox.checked
                 }, controller.signal);
 
                 await readEvents(response, event => {
@@ -550,6 +599,26 @@ HTML_TEMPLATE = r"""
                         if (!answer) meta.textContent = `${model} · writing...`;
                         answer += event.text;
                         answerDiv.innerHTML = renderMarkdown(answer);
+                    } else if (event.type === 'tool_call') {
+                        finishThinking();
+                        if (!toolsDiv) {
+                            toolsDiv = document.createElement('div');
+                            toolsDiv.className = 'tool-calls';
+                            turn.insertBefore(toolsDiv, answerDiv);
+                        }
+                        toolCalls += 1;
+                        const args = Object.entries(event.arguments || {})
+                            .map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ');
+                        const line = document.createElement('div');
+                        line.textContent = `tool: ${event.name}(${args})`;
+                        toolsDiv.appendChild(line);
+                        meta.textContent = `${model} · calling ${event.name}...`;
+                    } else if (event.type === 'tool_result') {
+                        const line = document.createElement('div');
+                        line.className = event.is_error ? 'failed' : 'result';
+                        line.textContent = (event.is_error ? 'failed: ' : '→ ') + event.result;
+                        toolsDiv.appendChild(line);
+                        meta.textContent = `${model} · writing...`;
                     } else if (event.type === 'done') {
                         stats = event.stats;
                     } else if (event.type === 'error') {
@@ -574,7 +643,8 @@ HTML_TEMPLATE = r"""
             if (!failed) {
                 finishThinking();
                 if (stats && stats.tokens_per_second) {
-                    meta.textContent = `${model} · ${stats.tokens_per_second} tok/s · ${stats.tokens_generated} tokens`;
+                    meta.textContent = `${model} · ${stats.tokens_per_second} tok/s · ${stats.tokens_generated} tokens` +
+                        (toolCalls ? ` · ${toolCalls} tool call${toolCalls > 1 ? 's' : ''}` : '');
                     showStats(stats);
                 } else {
                     meta.textContent = model;
@@ -622,6 +692,8 @@ HTML_TEMPLATE = r"""
                 const data = await (await postJson('/load', {model: model})).json();
                 thinkBox.disabled = !data.can_think;
                 if (!data.can_think) thinkBox.checked = false;
+                toolsBox.disabled = !data.can_use_tools;
+                if (!data.can_use_tools) toolsBox.checked = false;
                 setStatus(`Ready · ${model} loaded in ${data.seconds} s`);
             } catch (error) {
                 setStatus(`Could not load ${model}: ${error.message}`);

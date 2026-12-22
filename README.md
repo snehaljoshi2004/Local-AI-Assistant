@@ -1,6 +1,6 @@
 # Local AI Assistant
 
-A chat assistant that runs small language models (about 2B–7B parameters) entirely on a laptop through [Ollama](https://ollama.com), together with a benchmark suite that measures how fast each model runs on consumer hardware. Built with Python, Flask and the Ollama API.
+A chat assistant that runs small language models (about 2B–7B parameters) entirely on a laptop through [Ollama](https://ollama.com), an agent that answers with tools from its own MCP server, and a benchmark suite that measures how fast each model runs on consumer hardware. Built with Python, Flask and the Ollama API.
 
 ## Features
 
@@ -8,7 +8,7 @@ A chat assistant that runs small language models (about 2B–7B parameters) enti
 - **Benchmark suite**: time to first token, tokens per second and response length for every prompt, with RAM and CPU use and the model's memory (as reported by Ollama) recorded for each run
 - **Structured output check**: asks the model for JSON, checks that the reply parses and has the expected fields, and retries once if it does not
 - **Temperature experiment**: runs the same prompts at temperature 0 and 0.7 and compares how much the outputs vary
-- **Function calling demo**: the model chooses between tools (current time, calculator, a sample weather function)
+- **Tool calling with MCP** (`app/agent.py`, `app/mcp_server.py`): an MCP server provides three tools: a calculator that parses the expression itself and never runs code, the current time in any timezone, and live weather from [Open-Meteo](https://open-meteo.com). The agent gives them to the model with Ollama's native tool calling, runs the calls the model makes and sends back the results until it answers. It works in the web chat ("Use tools") and in the terminal, and the same server works with any MCP client
 - **Charts** of all benchmark results (`app/benchmarks/visualize_results.py`)
 
 ## User Interface
@@ -52,7 +52,7 @@ The raw results are in `app/benchmarks/results/`.
 
 ## Installation
 
-Needs Python 3.10 or newer and [Ollama](https://ollama.com/download).
+Needs Python 3.11 or newer and [Ollama](https://ollama.com/download).
 
 ```bash
 git clone https://github.com/snehaljoshi2004/Local-AI-Assistant.git
@@ -79,11 +79,27 @@ python app/web_ui.py
 # Chat in the terminal
 python app/conversation.py
 
-# Function calling demo
-python app/function_calling.py
+# Questions answered with tools (calculator, time, weather)
+python app/agent.py "What is 18% of 2450?"
+python app/agent.py                     # chat with tools
 ```
 
 Terminal chat commands: `/model` switches model, `/temp` sets the temperature, `/think` turns thinking on or off for models that can think, `/save` saves the chat to `app/conversations/`, `/clear` starts over and `/exit` quits. Ctrl+C stops an answer early.
+
+### Using the tools from other MCP clients
+
+`app/mcp_server.py` is a standard MCP server over stdio, so other MCP clients can use the same tools. For example, in Claude Desktop's `claude_desktop_config.json` (use your own paths):
+
+```json
+{
+  "mcpServers": {
+    "local-ai-tools": {
+      "command": "C:\\path\\to\\Local-AI-Assistant\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\path\\to\\Local-AI-Assistant\\app\\mcp_server.py"]
+    }
+  }
+}
+```
 
 ### Settings
 
@@ -117,7 +133,8 @@ Local-AI-Assistant/
     ├── web_ui.py                      Flask chat interface with streaming
     ├── ollama_client.py               shared code for talking to Ollama
     ├── conversation.py                terminal chat with history
-    ├── function_calling.py            tool selection demo
+    ├── agent.py                       answers with tools (MCP client + tool-calling loop)
+    ├── mcp_server.py                  MCP server: calculator, time, weather
     ├── requirements.txt
     ├── images/                        interface screenshot
     └── benchmarks/
@@ -132,6 +149,6 @@ Local-AI-Assistant/
 
 ## Limitations
 
-- Small local models have no internet access and a knowledge cutoff; the weather tool in the function calling demo returns sample data.
+- Small local models have a knowledge cutoff and no internet access of their own; only the weather tool goes online. Small models also sometimes skip a tool or call it with wrong arguments.
 - Only recent exchanges are sent to the model (the last 5 in the web chat, the last 10 in the terminal chat), so it forgets the start of long conversations.
 - Speeds depend on the GPU and on what else is running; the numbers above are from one laptop.
