@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      # 3.11 is the oldest Python the app supports (the MCP package needs it)
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: app/requirements*.txt
+
+      - name: Install the packages
+        run: pip install -r app/requirements-dev.txt
+
+      # The tests use fake Ollama and Groq servers, so no model, GPU, API key or internet is needed
+      - name: Run the tests
+        run: python -m pytest app/tests -q
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      # The same image Render builds for the live demo
+      - name: Build the image
+        run: docker build -t local-ai-assistant app
+
+      # Start it as the host would and wait for /health, which needs no Ollama or Groq
+      - name: Start it and check that it answers
+        run: |
+          docker run -d --name app -p 5000:5000 local-ai-assistant
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5000/health; then
+              curl -fsS -o /dev/null http://127.0.0.1:5000/
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs app
+          exit 1

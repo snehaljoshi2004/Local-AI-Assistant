@@ -1,10 +1,16 @@
 # Local AI Assistant
 
+[![CI](https://github.com/snehaljoshi2004/Local-AI-Assistant/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/snehaljoshi2004/Local-AI-Assistant/actions/workflows/ci.yml)
+
 A chat assistant that runs small language models entirely on a laptop through [Ollama](https://ollama.com), an agent that answers with tools from its own MCP server, and an evaluation that measures how well and how fast each model works on consumer hardware. Built with Python, Flask and the Ollama API.
 
 **Live demo:** https://local-ai-assistant-17zn.onrender.com
 
 The live demo is the same app, but free hosting has no GPU and only 512 MB of memory, too little for a local model. So it answers with `openai/gpt-oss-20b` on [Groq](https://groq.com)'s servers, and the questions you type there are sent to Groq. The local models and every result below run on a laptop with Ollama. The demo sleeps when nobody uses it, so the first page can take about a minute to open, and it stops answering for a while once the day's free Groq requests are used up.
+
+## Demo
+
+https://github.com/user-attachments/assets/3e381930-585f-44b3-b34e-630e710ade6d
 
 ## Features
 
@@ -18,6 +24,7 @@ The live demo is the same app, but free hosting has no GPU and only 512 MB of me
 - **Charts** of the evaluation results (`app/benchmarks/visualize_results.py`)
 - **Docker** (`app/Dockerfile`): a small CPU image (no PyTorch) that runs the web chat with Gunicorn as a non-root user, using Ollama on the host computer. With a Groq API key it answers with `openai/gpt-oss-20b` on Groq instead, for a hosted demo on a free server
 - **Tests** (`app/tests/`): 252 pytest tests against fake Ollama and Groq servers, so they need no Ollama, GPU, API key or internet and run in a few seconds
+- **CI/CD** (`.github/workflows/ci.yml`): on every push and pull request, GitHub Actions runs the tests and builds and starts the Docker image. The live demo on Render is deployed only after both pass
 
 ## User Interface
 
@@ -106,7 +113,7 @@ Then open http://127.0.0.1:5000. The container reaches Ollama through `host.dock
 
 ### Hosting the demo
 
-The live demo runs on [Render](https://render.com)'s free plan, which builds the Dockerfile itself. To host your own: create a Web Service from the repository with the Docker runtime, set **Root Directory** to `app`, add the environment variable `GROQ_API_KEY` with your Groq key, and set **Health Check Path** to `/health`. No other settings are needed; the app uses the port the host gives it.
+The live demo runs on [Render](https://render.com)'s free plan, which builds the Dockerfile itself. To host your own: create a Web Service from the repository with the Docker runtime, set **Root Directory** to `app`, add the environment variable `GROQ_API_KEY` with your Groq key, and set **Health Check Path** to `/health`. No other settings are needed; the app uses the port the host gives it. To deploy only code that passed CI, set **Auto-Deploy** to **After CI Checks Pass** in the service's settings.
 
 ### Tests
 
@@ -162,6 +169,7 @@ The tasks and their expected answers are in `app/benchmarks/prompts/test_suite.j
 Local-AI-Assistant/
 ├── README.md
 ├── .gitignore
+├── .github/workflows/ci.yml           tests and Docker check on every push
 └── app/
     ├── web_ui.py                      Flask chat interface with streaming
     ├── ollama_client.py               shared code for talking to Ollama (or Groq when hosted)
