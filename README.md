@@ -17,7 +17,7 @@ A chat assistant that runs small language models (about 2B–7B parameters) enti
 
 The web chat: settings on the left, and every answer labelled with the model, its speed and its length.
 
-![Local AI Assistant web interface](app/images/ui_overview.png)
+![Local AI Assistant web interface](https://github.com/user-attachments/assets/96572890-5094-4c53-9bc4-a23c3cf600cf)
 
 ## Results
 
