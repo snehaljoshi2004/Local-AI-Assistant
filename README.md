@@ -1,19 +1,19 @@
 # Local AI Assistant
 
-A chat assistant that runs small language models (3B–7B parameters) entirely on a laptop through [Ollama](https://ollama.com), together with a benchmark suite that measures how fast each model runs on consumer hardware. Built with Python, Flask and the Ollama API.
+A chat assistant that runs small language models (about 2B–7B parameters) entirely on a laptop through [Ollama](https://ollama.com), together with a benchmark suite that measures how fast each model runs on consumer hardware. Built with Python, Flask and the Ollama API.
 
 ## Features
 
 - **Web chat interface** (`app/web_ui.py`): responses stream token by token, with code blocks formatted and a Stop button. Each browser tab keeps its own conversation (the last 5 exchanges are sent as context, and the server stores nothing). The model can be switched without restarting and is loaded as soon as it is chosen; temperature, maximum length and, for models that can think before answering, thinking are adjustable
 - **Benchmark suite**: time to first token, tokens per second and response length for every prompt, with RAM and CPU use and the model's memory (as reported by Ollama) recorded for each run
-- **Structured output check**: asks the model for JSON, validates it with Pydantic schemas and retries once if it is invalid
+- **Structured output check**: asks the model for JSON, checks that the reply parses and has the expected fields, and retries once if it does not
 - **Temperature experiment**: runs the same prompts at temperature 0 and 0.7 and compares how much the outputs vary
 - **Function calling demo**: the model chooses between tools (current time, calculator, a sample weather function)
 - **Charts** of all benchmark results (`app/benchmarks/visualize_results.py`)
 
 ## User Interface
 
-Chat interface with model selection, temperature control and the conversation area:
+The web chat: settings on the left, and every answer labelled with the model, its speed and its length.
 
 ![Local AI Assistant web interface](app/images/ui_overview.png)
 
@@ -57,13 +57,18 @@ Needs Python 3.10 or newer and [Ollama](https://ollama.com/download).
 ```bash
 git clone https://github.com/snehaljoshi2004/Local-AI-Assistant.git
 cd Local-AI-Assistant
+
+# Virtual environment (on Windows: .venv\Scripts\activate)
+python -m venv .venv
+source .venv/bin/activate
 pip install -r app/requirements.txt
 
 # Download the models
-ollama pull phi3:mini
+ollama pull qwen3.5:4b
 ollama pull llama3.2:3b
-ollama pull mistral
 ```
+
+The web chat starts with `qwen3.5:4b` if it is installed, otherwise `llama3.2:3b`, otherwise the first installed model. To rerun the older three-model comparison, also pull `phi3:mini` and `mistral`.
 
 ## Usage
 
@@ -77,6 +82,19 @@ python app/conversation.py
 # Function calling demo
 python app/function_calling.py
 ```
+
+Terminal chat commands: `/model` switches model, `/temp` sets the temperature, `/think` turns thinking on or off for models that can think, `/save` saves the chat to `app/conversations/`, `/clear` starts over and `/exit` quits. Ctrl+C stops an answer early.
+
+### Settings
+
+Optional environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | Where Ollama runs |
+| `DEFAULT_MODEL` | (see above) | Model to start with |
+| `HOST` | `127.0.0.1` | Address the web chat listens on (`0.0.0.0` makes it reachable from other machines) |
+| `PORT` | `5000` | Port of the web chat |
 
 ### Benchmarks
 
@@ -115,5 +133,5 @@ Local-AI-Assistant/
 ## Limitations
 
 - Small local models have no internet access and a knowledge cutoff; the weather tool in the function calling demo returns sample data.
-- The context window is 4,096–8,192 tokens depending on the model, so long conversations are trimmed to the last exchanges.
+- Only recent exchanges are sent to the model (the last 5 in the web chat, the last 10 in the terminal chat), so it forgets the start of long conversations.
 - Speeds depend on the GPU and on what else is running; the numbers above are from one laptop.
