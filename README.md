@@ -1,3 +1,7 @@
+
+
+https://github.com/user-attachments/assets/3e381930-585f-44b3-b34e-630e710ade6d
+
 # Local AI Assistant
 
 A chat assistant that runs small language models entirely on a laptop through [Ollama](https://ollama.com), an agent that answers with tools from its own MCP server, and an evaluation that measures how well and how fast each model works on consumer hardware. Built with Python, Flask and the Ollama API.
