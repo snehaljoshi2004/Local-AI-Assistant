@@ -21,7 +21,28 @@ The web chat: settings on the left, and every answer labelled with the model, it
 
 ## Results
 
-The models are being re-evaluated with the new evaluation on an NVIDIA RTX 4050 laptop GPU (6 GB). The results, saved in `app/benchmarks/results/`, will appear here.
+Four setups on the same 59 tasks, run once on an NVIDIA RTX 4050 laptop GPU (6 GB) with Windows 11 and Ollama 0.40.25: Ollama's default 4-bit models, temperature 0, a fixed seed and an 8,192-token context. All numbers come from `app/benchmarks/results/eval_20261222_124753.json`, which also holds every question, answer and tool call.
+
+| Setup | Factual | Reasoning | Hard reasoning | Tool tasks | JSON, schema enforced | JSON, prompt only | Median time per answer | Tokens/s | GPU memory |
+|---|---|---|---|---|---|---|---|---|---|
+| qwen3.5:4b | 10/10 | 12/12 | 8/8 | 21/21 | 8/8 | 8/8 | 0.92 s | 58 | 3,199 MB |
+| qwen3.5:4b + thinking | 10/10 | 12/12 | 8/8 | 21/21 | 7/8 | 7/8 | 11.47 s | 57 | 3,199 MB |
+| lfm3 | 10/10 | 12/12 | 5/8 | 16/21 | 8/8 | 8/8 | 0.38 s | 136 | 1,115 MB |
+| llama3.2:3b | 10/10 | 10/12 | 4/8 | 14/21 | 7/8 | 6/8 | 0.45 s | 83 | 2,888 MB |
+
+What the run shows:
+
+- **Qwen 3.5 4B answered all 59 tasks correctly without thinking**, in a median 0.92 s per answer. These tasks do not reach its limit.
+- **Thinking added nothing here and cost 12 times the time**: the same scores, but a median 11.47 s and 648 tokens per answer instead of 0.92 s and 46. On one extraction it thought for its whole 6,144-token budget without giving an answer, with and without schema enforcement.
+- **lfm3 is the fastest and smallest** (136 tokens/s in 1.1 GB) and matched Qwen on factual, reasoning and JSON tasks, but called a tool on 3 of the 4 questions that need none (e.g. the weather in Paris for "What is the capital of France?") and got 3 of the 8 harder problems wrong.
+- **Llama 3.2 3B made the most tool mistakes**: it used a tool on all 4 questions that need none (the calculator for a birthday greeting), calculated 17.5% of 3,280 as 17.5 × 3,280, and looked up the weather in Ahmedabad when asked about Mumbai.
+- **Schema enforcement helped Llama**: without it, Llama returned the JSON schema itself instead of the extracted team members.
+
+![Answer quality by task](app/benchmarks/visualizations/quality_by_task.png)
+
+![Tool use step by step](app/benchmarks/visualizations/tool_use.png)
+
+![Quality against speed](app/benchmarks/visualizations/quality_vs_speed.png)
 
 ## Installation
 
@@ -123,5 +144,5 @@ Local-AI-Assistant/
 
 - Small local models have a knowledge cutoff and no internet access of their own; only the weather tool goes online. Small models also sometimes skip a tool or call it with wrong arguments.
 - Only recent exchanges are sent to the model (the last 5 in the web chat, the last 10 in the terminal chat), so it forgets the start of long conversations.
-- Speeds depend on the GPU and on what else is running; the numbers above are from one laptop.
+- Speeds depend on the GPU and on what else is running; the numbers above are from one laptop and one run.
 - 59 tasks show clear differences between models but are a small sample: one or two answers more or less change a score by several points.
