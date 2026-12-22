@@ -4,18 +4,18 @@ A chat assistant that runs small language models (3B–7B parameters) entirely o
 
 ## Features
 
-- **Web chat interface** (`src/web_ui.py`): responses stream token by token, the model can be switched without restarting, temperature and maximum length are adjustable, and the last 5 exchanges are sent as context
+- **Web chat interface** (`app/web_ui.py`): responses stream token by token, the model can be switched without restarting, temperature and maximum length are adjustable, and the last 5 exchanges are sent as context
 - **Benchmark suite**: time to first token, tokens per second and response length for every prompt, with CPU, RAM and GPU memory recorded during each run
 - **Structured output check**: asks the model for JSON, validates it with Pydantic schemas and retries once if it is invalid
 - **Temperature experiment**: runs the same prompts at temperature 0 and 0.7 and compares how much the outputs vary
 - **Function calling demo**: the model chooses between tools (current time, calculator, a sample weather function)
-- **Charts** of all benchmark results (`src/visualize_results.py`)
+- **Charts** of all benchmark results (`app/benchmarks/visualize_results.py`)
 
 ## User Interface
 
 Chat interface with model selection, temperature control and the conversation area:
 
-![Local AI Assistant web interface](ui_overview.png)
+![Local AI Assistant web interface](app/images/ui_overview.png)
 
 ## Results
 
@@ -40,13 +40,13 @@ Average tokens per second by category:
 - **Mistral was the slowest but the most consistent**: its speed varied least between runs (standard deviation 3.9 tokens/s, against 11–12 for the two smaller models).
 - **These numbers measure speed, not answer quality.**
 
-![Speed comparison](benchmarks/visualizations/performance_comparison.png)
+![Speed comparison](app/benchmarks/visualizations/performance_comparison.png)
 
-![Speed by category](benchmarks/visualizations/category_breakdown.png)
+![Speed by category](app/benchmarks/visualizations/category_breakdown.png)
 
-![Time to first token](benchmarks/visualizations/ttft_comparison.png)
+![Time to first token](app/benchmarks/visualizations/ttft_comparison.png)
 
-The raw results are in `benchmarks/results/`.
+The raw results are in `app/benchmarks/results/`.
 
 ## Installation
 
@@ -55,7 +55,7 @@ Needs Python 3.10 or newer and [Ollama](https://ollama.com/download).
 ```bash
 git clone https://github.com/snehaljoshi2004/Local-AI-Assistant.git
 cd Local-AI-Assistant
-pip install -r requirements.txt
+pip install -r app/requirements.txt
 
 # Download the models
 ollama pull phi3:mini
@@ -67,42 +67,47 @@ ollama pull mistral
 
 ```bash
 # Web chat, then open http://127.0.0.1:5000
-python src/web_ui.py
+python app/web_ui.py
 
 # Chat in the terminal
-python src/conversation.py
+python app/conversation.py
 
 # Function calling demo
-python src/function_calling.py
+python app/function_calling.py
 ```
 
 ### Benchmarks
 
 ```bash
-python src/benchmark_phase1.py        # one model: speed, first-token time, system usage
-python src/phase2_json_temperature.py # JSON validation and temperature 0 vs 0.7
-python src/phase3_model_comparison.py # all three models on the 30-prompt suite
-python src/visualize_results.py       # charts from the latest results
+python app/benchmarks/benchmark_phase1.py              # one model: speed, first-token time, system usage
+python app/benchmarks/phase2_json_temperature.py       # JSON validation and temperature 0 vs 0.7
+python app/benchmarks/phase3_model_comparison.py       # all three models on the 30-prompt suite
+python app/benchmarks/visualize_results.py             # charts from the latest results
 ```
 
-The 30 test prompts are in `prompts/test_suite.json`.
+The 30 test prompts are in `app/benchmarks/prompts/test_suite.json`.
 
 ## Project Structure
 
 ```
 Local-AI-Assistant/
-├── src/
-│   ├── web_ui.py                  Flask chat interface with streaming
-│   ├── conversation.py            terminal chat with history
-│   ├── function_calling.py        tool selection demo
-│   ├── benchmark_phase1.py        single-model benchmark
-│   ├── benchmark_simple.py        quick benchmark
-│   ├── phase2_json_temperature.py JSON validation and temperature experiment
-│   ├── phase3_model_comparison.py multi-model comparison
-│   └── visualize_results.py       charts
-├── prompts/test_suite.json        30 prompts in 4 categories
-├── benchmarks/results/            saved results (JSON)
-└── requirements.txt
+├── README.md
+├── .gitignore
+└── app/
+    ├── web_ui.py                      Flask chat interface with streaming
+    ├── conversation.py                terminal chat with history
+    ├── function_calling.py            tool selection demo
+    ├── requirements.txt
+    ├── images/                        interface screenshot
+    └── benchmarks/
+        ├── benchmark_phase1.py        single-model benchmark
+        ├── benchmark_simple.py        quick benchmark
+        ├── phase2_json_temperature.py JSON validation and temperature experiment
+        ├── phase3_model_comparison.py multi-model comparison
+        ├── visualize_results.py       charts
+        ├── prompts/test_suite.json    30 prompts in 4 categories
+        ├── results/                   saved results (JSON)
+        └── visualizations/            charts (PNG)
 ```
 
 ## Limitations
