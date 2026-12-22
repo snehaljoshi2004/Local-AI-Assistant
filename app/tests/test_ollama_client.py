@@ -12,10 +12,11 @@ def test_list_models(fake_ollama):
 
 def test_ollama_not_running(monkeypatch):
     monkeypatch.setattr(ollama, "OLLAMA_URL", "http://127.0.0.1:9")
+    monkeypatch.setattr(ollama, "GROQ_API_KEY", "")
     with pytest.raises(ollama.OllamaError, match="Cannot reach Ollama"):
         ollama.list_models()
     with pytest.raises(ollama.OllamaError, match="Cannot reach Ollama"):
-        ollama.generate("llama3.2:3b", "Hi")
+        list(ollama.Stream("llama3.2:3b", messages=[{"role": "user", "content": "Hi"}]))
 
 
 def test_missing_model_message(fake_ollama):
@@ -72,12 +73,6 @@ def test_request_contents(fake_ollama):
     body = fake_ollama.chats()[-1]
     # only thinking models accept "think", so it is left out when None
     assert "think" not in body and "tools" not in body and "format" not in body
-
-
-def test_generate(fake_ollama):
-    assert ollama.generate("llama3.2:3b", "Hello?", {"temperature": 0}) == "Hi"
-    path, body = fake_ollama.requests[-1]
-    assert path == "/api/generate" and body["prompt"] == "Hello?" and body["stream"] is False
 
 
 @pytest.mark.parametrize("installed, env, expected", [

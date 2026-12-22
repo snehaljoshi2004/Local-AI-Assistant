@@ -1,0 +1,19 @@
+# Run the web chat in Docker, using Ollama on this computer:
+#
+#   docker compose -f app/docker-compose.yml up --build
+#
+# then open http://127.0.0.1:5000. Ollama must be running on the computer.
+# For the hosted mode instead, set GROQ_API_KEY in your shell first.
+services:
+  web:
+    build: .
+    ports:
+      - "5000:5000"
+    environment:
+      OLLAMA_URL: http://host.docker.internal:11434
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      DEFAULT_MODEL: ${DEFAULT_MODEL:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # needed on Linux; Docker Desktop has it already
+    mem_limit: 512m                            # the same memory as a free hosting plan
+    restart: unless-stopped

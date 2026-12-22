@@ -14,6 +14,10 @@ def test_page_starts_on_the_preferred_model(web):
     assert "Ollama at 127.0.0.1:" in html
 
 
+def test_health(web):
+    assert web.get("/health").json["status"] == "ok"
+
+
 def test_page_without_models(web, fake_ollama):
     fake_ollama.models = {}
     assert "No models installed" in web.get("/").get_data(as_text=True)

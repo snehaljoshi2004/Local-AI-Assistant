@@ -102,7 +102,7 @@ def read_chat_request(data):
     options = {
         **OPTIONS,
         "temperature": read_number(data, "temperature", 0.7, 0, 2, float),
-        "num_predict": read_number(data, "max_tokens", 300, 1, MAX_TOKENS_LIMIT, int),
+        "num_predict": read_number(data, "max_tokens", 2048, 1, MAX_TOKENS_LIMIT, int),
     }
     think = data.get("think", False)
     use_tools = data.get("tools", False)
@@ -140,8 +140,14 @@ def index():
         startup_error=startup_error,
         context_messages=CONTEXT_MESSAGES,
         max_tokens_limit=MAX_TOKENS_LIMIT,
-        ollama_url=ollama.OLLAMA_URL.split('://')[-1],
+        backend=ollama.backend_label(),
     )
+
+
+@app.route('/health')
+def health():
+    """For hosting platforms: is the app up, and where do answers come from?"""
+    return jsonify({"status": "ok", "backend": ollama.backend_label()})
 
 
 @app.route('/load', methods=['POST'])
@@ -274,7 +280,20 @@ HTML_TEMPLATE = r"""
             max-width: 80%; white-space: pre-wrap; overflow-wrap: anywhere;
         }
         .meta { font: 12px var(--mono); color: var(--muted); margin-bottom: 6px; }
-        .answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+        .answer { overflow-wrap: anywhere; }
+        .answer p { margin: 0 0 10px; }
+        .answer h3, .answer h4, .answer h5, .answer h6 { margin: 16px 0 6px; font-size: 15px; font-weight: 600; }
+        .answer h3 { font-size: 17px; }
+        .answer ul, .answer ol { margin: 0 0 10px; padding-left: 22px; }
+        .answer li { margin: 2px 0; }
+        .answer li > ul, .answer li > ol { margin: 2px 0 0; }
+        .answer table { border-collapse: collapse; margin: 6px 0 12px; font-size: 14px; display: block; overflow-x: auto; }
+        .answer th, .answer td { border: 1px solid var(--line); padding: 5px 10px; text-align: left; vertical-align: top; }
+        .answer th { background: var(--code); font-weight: 600; }
+        .answer blockquote { border-left: 3px solid var(--line); margin: 0 0 10px; padding: 2px 12px; color: var(--muted); }
+        .answer hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
+        .answer a { color: var(--accent); }
+        .answer > :last-child { margin-bottom: 0; }
         .answer pre {
             background: var(--code); border: 1px solid var(--line); border-radius: 6px;
             padding: 10px 12px; overflow-x: auto; white-space: pre; margin: 8px 0;
@@ -282,7 +301,7 @@ HTML_TEMPLATE = r"""
         .answer code { font: 13px var(--mono); }
         .answer code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
         .answer pre code { background: none; padding: 0; }
-        .turn.error .answer { color: var(--error); }
+        .turn.error .answer { color: var(--error); white-space: pre-wrap; }
         .note { font-size: 13px; color: var(--muted); margin-top: 6px; }
         details.thinking { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
         details.thinking summary { cursor: pointer; }
@@ -291,7 +310,7 @@ HTML_TEMPLATE = r"""
         }
         .empty { max-width: 760px; margin: 12vh auto 0; text-align: center; color: var(--muted); }
         .empty strong { display: block; color: var(--text); font-weight: 600; margin-bottom: 4px; }
-        .benchmark { font: 13px/1.8 var(--mono); }
+        .benchmark { font: 13px/1.8 var(--mono); white-space: pre; }
         .tool-calls { font: 12px/1.7 var(--mono); color: var(--muted); margin-bottom: 8px; }
         .tool-calls .result { color: var(--text); }
         .tool-calls .failed { color: var(--error); }
@@ -320,7 +339,7 @@ HTML_TEMPLATE = r"""
 </head>
 <body>
     <aside>
-        <h1>Local AI Assistant<small>Ollama at {{ ollama_url }}</small></h1>
+        <h1>Local AI Assistant<small>{{ backend }}</small></h1>
 
         <div>
             <label class="field-label" for="model-select">Model</label>
@@ -341,7 +360,7 @@ HTML_TEMPLATE = r"""
 
         <div title="Longest answer, in tokens. Thinking gets extra room on top.">
             <label class="field-label" for="max-tokens">Max tokens</label>
-            <input type="number" id="max-tokens" min="50" max="{{ max_tokens_limit }}" value="300" step="50">
+            <input type="number" id="max-tokens" min="50" max="{{ max_tokens_limit }}" value="2048" step="256">
         </div>
 
         <label class="check" title="Only for models that can think before answering">
@@ -438,7 +457,8 @@ HTML_TEMPLATE = r"""
             return text.replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
         }
 
-        // A small, safe Markdown subset: ``` code blocks, `inline code` and **bold**.
+        // Markdown as models write it: code blocks, headings, lists (one level of
+        // nesting), tables, quotes, dividers, **bold**, *italic*, `code` and links.
         // Everything is escaped first, so the model's text can never become HTML.
         function renderMarkdown(text) {
             const parts = text.split('```');
@@ -448,13 +468,91 @@ HTML_TEMPLATE = r"""
                     const code = part.replace(/^[\w+-]*\n/, '');
                     return '<pre><code>' + escapeHtml(code) + '</code></pre>';
                 }
-                // the line breaks next to a code block are already shown by the block itself
-                if (i > 0) part = part.replace(/^\n/, '');
-                if (i < parts.length - 1) part = part.replace(/\n$/, '');
-                return escapeHtml(part)
-                    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-                    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+                return renderBlocks(escapeHtml(part));
             }).join('');
+        }
+
+        // **bold**, *italic*, `code` and [links](https://...) inside one line of escaped text
+        function renderInline(text) {
+            return text.split(/(`[^`\n]+`)/).map((part, i) => {
+                if (i % 2 === 1) return '<code>' + part.slice(1, -1) + '</code>';   // nothing inside code changes
+                return part
+                    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+                    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+                    .replace(/(^|[^*\w])\*(?![\s*])([^*\n]+?)\*(?!\w)/g, '$1<em>$2</em>');
+            }).join('');
+        }
+
+        // Turns escaped text (no code blocks) into paragraphs, headings, lists and tables
+        function renderBlocks(text) {
+            const lines = text.split('\n');
+            let html = '', paragraph = [];
+            const lists = [];   // open lists, outermost first: 'ul' or 'ol'
+            const endParagraph = () => {
+                if (paragraph.length) html += '<p>' + paragraph.map(renderInline).join('<br>') + '</p>';
+                paragraph = [];
+            };
+            const closeLists = (keep = 0) => {
+                while (lists.length > keep) html += '</li></' + lists.pop() + '>';
+            };
+            const cells = row => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => renderInline(c.trim()));
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                let m;
+                if (!line.trim()) { endParagraph(); closeLists(); continue; }
+                if ((m = line.match(/^\s*(#{1,6})\s+(.*)$/))) {
+                    endParagraph(); closeLists();
+                    const level = Math.min(m[1].length + 2, 6);   // # becomes a small heading, not a page title
+                    html += `<h${level}>${renderInline(m[2].replace(/\s#+\s*$/, ''))}</h${level}>`;
+                    continue;
+                }
+                if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { endParagraph(); closeLists(); html += '<hr>'; continue; }
+                if (line.trim().startsWith('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+                    endParagraph(); closeLists();
+                    const header = cells(line);
+                    let body = '';
+                    i += 2;
+                    for (; i < lines.length && lines[i].trim().startsWith('|'); i++) {
+                        body += '<tr>' + cells(lines[i]).map(c => '<td>' + c + '</td>').join('') + '</tr>';
+                    }
+                    i -= 1;
+                    html += '<table><thead><tr>' + header.map(c => '<th>' + c + '</th>').join('') +
+                            '</tr></thead><tbody>' + body + '</tbody></table>';
+                    continue;
+                }
+                if ((m = line.match(/^(\s*)([-*+]|(\d+)[.)])\s+(.*)$/))) {
+                    endParagraph();
+                    const type = m[3] ? 'ol' : 'ul';
+                    const depth = m[1].replace(/\t/g, '  ').length >= 2 ? 2 : 1;
+                    if (lists.length > depth) closeLists(depth);
+                    if (lists.length === depth && lists[depth - 1] !== type) closeLists(depth - 1);
+                    if (lists.length === depth) {
+                        html += '</li><li>';
+                    } else {
+                        while (lists.length < depth) {
+                            lists.push(type);
+                            // keep the model's numbering if a list restarts after a gap (3., 4., ...)
+                            html += (type === 'ol' && m[3] && m[3] !== '1' ? `<ol start="${m[3]}">` : '<' + type + '>') + '<li>';
+                        }
+                    }
+                    html += renderInline(m[4]);
+                    continue;
+                }
+                if ((m = line.match(/^\s*&gt;\s?(.*)$/))) {
+                    endParagraph(); closeLists();
+                    html += '<blockquote>' + renderInline(m[1]) + '</blockquote>';
+                    continue;
+                }
+                if (lists.length && /^\s+\S/.test(line)) {   // an indented line continues the list item
+                    html += '<br>' + renderInline(line.trim());
+                    continue;
+                }
+                closeLists();
+                paragraph.push(line);
+            }
+            endParagraph();
+            closeLists();
+            return html;
         }
 
         function showEmptyState() {
@@ -585,7 +683,7 @@ HTML_TEMPLATE = r"""
                     model: model,
                     messages: history.slice(-CONTEXT_MESSAGES),
                     temperature: parseFloat(temperatureSlider.value),
-                    max_tokens: parseInt(maxTokensInput.value) || 300,
+                    max_tokens: parseInt(maxTokensInput.value) || 2048,
                     think: thinkBox.checked,
                     tools: toolsBox.checked
                 }, controller.signal);
@@ -764,7 +862,7 @@ if __name__ == '__main__':
     print("LOCAL AI ASSISTANT - WEB CHAT")
     print("="*60)
     print(f"\nOpen http://127.0.0.1:{port} in your browser")
-    print(f"Ollama: {ollama.OLLAMA_URL}")
+    print(f"Answers from: {ollama.backend_label()}")
     print("\nPress Ctrl+C to stop the server")
     print("="*60 + "\n")
     

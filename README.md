@@ -12,7 +12,8 @@ A chat assistant that runs small language models (about 2B–7B parameters) enti
   - 8 structured-output tasks (extracting fields into JSON, including several people in one text and a field that must be null), with and without Ollama's schema enforcement
   - speed (tokens per second, time per answer) and GPU memory, measured during the same runs
 - **Charts** of the evaluation results (`app/benchmarks/visualize_results.py`)
-- **Tests** (`app/tests/`): 240 pytest tests against a fake Ollama server, so they need no Ollama, GPU or internet and run in a few seconds
+- **Docker** (`app/Dockerfile`): a small CPU image (no PyTorch) that runs the web chat with Gunicorn as a non-root user, using Ollama on the host computer. With a Groq API key it answers with `openai/gpt-oss-20b` on Groq instead, for a hosted demo on a free server
+- **Tests** (`app/tests/`): 252 pytest tests against fake Ollama and Groq servers, so they need no Ollama, GPU, API key or internet and run in a few seconds
 
 ## User Interface
 
@@ -81,6 +82,16 @@ python app/agent.py                     # chat with tools
 
 Terminal chat commands: `/model` switches model, `/temp` sets the temperature, `/think` turns thinking on or off for models that can think, `/save` saves the chat to `app/conversations/`, `/clear` starts over and `/exit` quits. Ctrl+C stops an answer early.
 
+### Docker
+
+With Ollama running on the computer:
+
+```bash
+docker compose -f app/docker-compose.yml up --build
+```
+
+Then open http://127.0.0.1:5000. The container reaches Ollama through `host.docker.internal` and is limited to 512 MB of memory, the size of a free hosting plan. Set `GROQ_API_KEY` in your shell before starting it to use Groq instead of Ollama.
+
 ### Tests
 
 ```bash
@@ -88,7 +99,7 @@ pip install -r app/requirements-dev.txt
 python -m pytest app/tests
 ```
 
-The tests use a fake Ollama server (`app/tests/conftest.py`) and the real MCP server. They cover the tools (including code the calculator must refuse), streaming and timing, the tool-calling loop, the web chat's input checks and per-tab history, the terminal chat, and the evaluation's grading and test set.
+The tests use a fake Ollama server (`app/tests/conftest.py`) and the real MCP server. They cover the tools (including code the calculator must refuse), streaming and timing, the tool-calling loop, the web chat's input checks and per-tab history, the terminal chat, the hosted Groq mode, and the evaluation's grading and test set.
 
 ### Using the tools from other MCP clients
 
@@ -115,6 +126,8 @@ Optional environment variables:
 | `DEFAULT_MODEL` | (see above) | Model to start with |
 | `HOST` | `127.0.0.1` | Address the web chat listens on (`0.0.0.0` makes it reachable from other machines) |
 | `PORT` | `5000` | Port of the web chat |
+| `GROQ_API_KEY` | (none) | If set, answers come from Groq instead of Ollama (hosted demo) |
+| `GROQ_MODELS` | `openai/gpt-oss-20b` | Groq models to offer, separated by commas |
 
 ### Evaluation
 
@@ -135,10 +148,12 @@ Local-AI-Assistant/
 ├── .gitignore
 └── app/
     ├── web_ui.py                      Flask chat interface with streaming
-    ├── ollama_client.py               shared code for talking to Ollama
+    ├── ollama_client.py               shared code for talking to Ollama (or Groq when hosted)
     ├── conversation.py                terminal chat with history
     ├── agent.py                       answers with tools (MCP client + tool-calling loop)
     ├── mcp_server.py                  MCP server: calculator, time, weather
+    ├── Dockerfile                     small CPU image for the web chat
+    ├── docker-compose.yml             runs it with Ollama on the host
     ├── requirements.txt               packages the app needs
     ├── requirements-dev.txt           plus evaluation, charts and tests
     ├── benchmarks/

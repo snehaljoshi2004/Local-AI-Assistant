@@ -7,3 +7,7 @@ requests>=2.32,<3
 # Tools: MCP server and client, and timezone data (Windows has none built in)
 mcp>=2.4,<3
 tzdata
+
+# Production web server for Docker and hosting (it does not run on Windows;
+# there, use python app/web_ui.py)
+gunicorn>=23,<28; sys_platform != "win32"

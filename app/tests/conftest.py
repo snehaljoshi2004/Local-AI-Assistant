@@ -35,6 +35,24 @@ def reply(text="", thinking="", tool_calls=None, done_reason="stop", eval_count=
     return events
 
 
+def groq_reply(text="", reasoning="", tool_calls=None, finish="stop", completion_tokens=30, completion_time=0.2):
+    """One streamed Groq answer, OpenAI style: content and reasoning pieces, tool calls
+    split into fragments (name first, then the arguments in parts), usage at the end."""
+    chunks = [{"choices": [{"index": 0, "delta": {"reasoning": reasoning[i:i + 5]}}]} for i in range(0, len(reasoning), 5)]
+    chunks += [{"choices": [{"index": 0, "delta": {"content": text[i:i + 5]}}]} for i in range(0, len(text), 5)]
+    for n, (name, arguments) in enumerate(tool_calls or []):
+        args = json.dumps(arguments)
+        chunks.append({"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": n, "id": f"call_{name}_{n}", "type": "function", "function": {"name": name, "arguments": ""}}]}}]})
+        for i in range(0, len(args), 7):
+            chunks.append({"choices": [{"index": 0, "delta": {"tool_calls": [
+                {"index": n, "function": {"arguments": args[i:i + 7]}}]}}]})
+    chunks.append({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if tool_calls else finish}]})
+    chunks.append({"choices": [], "usage": {"prompt_tokens": 50, "completion_tokens": completion_tokens,
+                                            "completion_time": completion_time, "prompt_time": 0.01}})
+    return chunks
+
+
 class FakeOllama:
     """Scriptable stand-in for Ollama. Queue answers with .replies.append(reply(...));
     without one, chat answers "Hello there". Every request is kept in .requests."""
@@ -49,6 +67,8 @@ class FakeOllama:
         self.requests = []
         self.replies = []
         self.loaded = set()
+        self.groq_replies = []   # answers for the Groq mode (see groq_reply)
+        self.groq_headers = []
 
     def chats(self):
         """Chat requests that asked something (not model loads)."""
@@ -80,6 +100,18 @@ def make_handler(fake):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             fake.requests.append((self.path, body))
+            if self.path == "/chat/completions":  # Groq
+                fake.groq_headers.append(dict(self.headers))
+                chunks = fake.groq_replies.pop(0) if fake.groq_replies else groq_reply("Hello from Groq")
+                if isinstance(chunks, tuple):  # (status, error message)
+                    return self.send(chunks[0], [{"error": {"message": chunks[1], "type": "error"}}])
+                data = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(data.encode())))
+                self.end_headers()
+                self.wfile.write(data.encode())
+                return
             model = body.get("model")
             if model not in fake.models:
                 return self.send(404, [{"error": f"model '{model}' not found"}])
@@ -128,8 +160,18 @@ def fake_ollama(_fake_server, monkeypatch):
     """A fresh fake Ollama for each test; all app code talks to it."""
     _fake_server.reset()
     monkeypatch.setattr(ollama_client, "OLLAMA_URL", _fake_server.url)
+    monkeypatch.setattr(ollama_client, "GROQ_API_KEY", "")   # Ollama mode, even if a key is set in the shell
     monkeypatch.delenv("DEFAULT_MODEL", raising=False)
     return _fake_server
+
+
+@pytest.fixture
+def fake_groq(fake_ollama, monkeypatch):
+    """The hosted mode: the app talks to a fake Groq (on the same test server)."""
+    monkeypatch.setattr(ollama_client, "GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(ollama_client, "GROQ_URL", fake_ollama.url)
+    monkeypatch.setattr(ollama_client, "GROQ_MODELS", ["openai/gpt-oss-20b"])
+    return fake_ollama
 
 
 @pytest.fixture(scope="session")
