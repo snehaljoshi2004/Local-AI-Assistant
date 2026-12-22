@@ -1,0 +1,12 @@
+# Everything for working on the project: the app, the evaluation and its charts, and the tests.
+# Install with: pip install -r app/requirements-dev.txt
+
+-r requirements.txt
+
+# Evaluation and charts
+pydantic>=2.9,<3
+matplotlib>=3.8,<4
+numpy>=1.26
+
+# Tests
+pytest>=8,<10

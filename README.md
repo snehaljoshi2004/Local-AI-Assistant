@@ -12,6 +12,7 @@ A chat assistant that runs small language models (about 2B–7B parameters) enti
   - 8 structured-output tasks (extracting fields into JSON, including several people in one text and a field that must be null), with and without Ollama's schema enforcement
   - speed (tokens per second, time per answer) and GPU memory, measured during the same runs
 - **Charts** of the evaluation results (`app/benchmarks/visualize_results.py`)
+- **Tests** (`app/tests/`): 225 pytest tests against a fake Ollama server, so they need no Ollama, GPU or internet and run in a few seconds
 
 ## User Interface
 
@@ -80,6 +81,15 @@ python app/agent.py                     # chat with tools
 
 Terminal chat commands: `/model` switches model, `/temp` sets the temperature, `/think` turns thinking on or off for models that can think, `/save` saves the chat to `app/conversations/`, `/clear` starts over and `/exit` quits. Ctrl+C stops an answer early.
 
+### Tests
+
+```bash
+pip install -r app/requirements-dev.txt
+python -m pytest app/tests
+```
+
+The tests use a fake Ollama server (`app/tests/conftest.py`) and the real MCP server. They cover the tools (including code the calculator must refuse), streaming and timing, the tool-calling loop, the web chat's input checks and per-tab history, the terminal chat, and the evaluation's grading and test set.
+
 ### Using the tools from other MCP clients
 
 `app/mcp_server.py` is a standard MCP server over stdio, so other MCP clients can use the same tools. For example, in Claude Desktop's `claude_desktop_config.json` (use your own paths):
@@ -109,7 +119,7 @@ Optional environment variables:
 ### Evaluation
 
 ```bash
-pip install -r app/benchmarks/requirements.txt   # extra packages for the evaluation and charts
+pip install -r app/requirements-dev.txt   # extra packages for the evaluation, charts and tests
 python app/benchmarks/evaluate.py              # qwen3.5:4b (with and without thinking), lfm3, llama3.2:3b
 python app/benchmarks/evaluate.py --models llama3.2:3b --limit 3   # quick check
 python app/benchmarks/visualize_results.py     # charts from the newest results
@@ -129,15 +139,16 @@ Local-AI-Assistant/
     ├── conversation.py                terminal chat with history
     ├── agent.py                       answers with tools (MCP client + tool-calling loop)
     ├── mcp_server.py                  MCP server: calculator, time, weather
-    ├── requirements.txt
+    ├── requirements.txt               packages the app needs
+    ├── requirements-dev.txt           plus evaluation, charts and tests
     ├── images/                        interface screenshot
-    └── benchmarks/
-        ├── evaluate.py                quality, tool use, structured output and speed
-        ├── visualize_results.py       charts from the results
-        ├── requirements.txt           extra packages for the evaluation
-        ├── prompts/test_suite.json    59 tasks with expected answers
-        ├── results/                   saved results (JSON)
-        └── visualizations/            charts (PNG)
+    ├── benchmarks/
+    │   ├── evaluate.py                quality, tool use, structured output and speed
+    │   ├── visualize_results.py       charts from the results
+    │   ├── prompts/test_suite.json    59 tasks with expected answers
+    │   ├── results/                   saved results (JSON)
+    │   └── visualizations/            charts (PNG)
+    └── tests/                         pytest tests (fake Ollama in conftest.py)
 ```
 
 ## Limitations
